@@ -1,9 +1,8 @@
 from __future__ import annotations
-from dataclasses import dataclass, field, MISSING
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TypeVar, Generic, Union
-from enum import Enum, auto
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TypeVar, Generic
+from enum import Enum
 import contextlib
-import functools
 
 from tinygrad.ir.node import IRNode, IRGraph
 from tinygrad.ir.ops import IROp
@@ -13,253 +12,76 @@ from tinygrad.dtype import DType
 T = TypeVar('T')
 
 
-class OptimizationLevel(Enum):
-    O0 = 0
-    O1 = 1
-    O2 = 2
-    O3 = 3
-    OMAX = 3
-
-    @classmethod
-    def from_string(cls, level: str) -> OptimizationLevel:
-        level = level.upper()
-        if level == "O0":
-            return cls.O0
-        elif level == "O1":
-            return cls.O1
-        elif level == "O2":
-            return cls.O2
-        elif level == "O3" or level == "OMAX":
-            return cls.O3
-        raise ValueError(f"Unknown optimization level: {level}")
-
-    @classmethod
-    def from_int(cls, level: int) -> OptimizationLevel:
-        if level == 0:
-            return cls.O0
-        elif level == 1:
-            return cls.O1
-        elif level == 2:
-            return cls.O2
-        elif level >= 3:
-            return cls.O3
-        raise ValueError(f"Unknown optimization level: {level}")
-
-
-class ExecutionMode(Enum):
-    EAGER = auto()
-    LAZY = auto()
-    GRAPH = auto()
-    TRACE = auto()
-
-    @classmethod
-    def from_string(cls, mode: str) -> ExecutionMode:
-        mode = mode.upper()
-        if mode == "EAGER":
-            return cls.EAGER
-        elif mode == "LAZY":
-            return cls.LAZY
-        elif mode == "GRAPH":
-            return cls.GRAPH
-        elif mode == "TRACE":
-            return cls.TRACE
-        raise ValueError(f"Unknown execution mode: {mode}")
-
-
-@dataclass
-class ExecutionOptions:
-    optimization_level: OptimizationLevel = OptimizationLevel.O2
-    mode: ExecutionMode = ExecutionMode.EAGER
-    debug: bool = False
-    verify: bool = False
-    profile: bool = False
-    trace: bool = False
-    timeout_ms: Optional[int] = None
-    memory_limit_bytes: Optional[int] = None
-    validate: bool = False
-    dump_graph: bool = False
-    dump_schedule: bool = False
-    dump_asm: bool = False
-    enable_optimizations: Set[str] = field(default_factory=set)
-    disable_optimizations: Set[str] = field(default_factory=set)
-    backend_options: Dict[str, Any] = field(default_factory=dict)
-    compile_options: Dict[str, Any] = field(default_factory=dict)
-    runtime_options: Dict[str, Any] = field(default_factory=dict)
-
-    @classmethod
-    def create(cls,
-               opt: Union[int, str, OptimizationLevel] = OptimizationLevel.O2,
-               mode: Union[str, ExecutionMode] = ExecutionMode.EAGER,
-               **kwargs) -> ExecutionOptions:
-        if isinstance(opt, int):
-            optimization_level = OptimizationLevel.from_int(opt)
-        elif isinstance(opt, str):
-            optimization_level = OptimizationLevel.from_string(opt)
-        else:
-            optimization_level = opt
-
-        if isinstance(mode, str):
-            exec_mode = ExecutionMode.from_string(mode)
-        else:
-            exec_mode = mode
-
-        return cls(
-            optimization_level=optimization_level,
-            mode=exec_mode,
-            **kwargs
-        )
-
-    @classmethod
-    def debug_build(cls) -> ExecutionOptions:
-        return cls.create(
-            opt=OptimizationLevel.O0,
-            mode=ExecutionMode.EAGER,
-            debug=True,
-            verify=True,
-            validate=True,
-        )
-
-    @classmethod
-    def release_build(cls) -> ExecutionOptions:
-        return cls.create(
-            opt=OptimizationLevel.O3,
-            mode=ExecutionMode.GRAPH,
-            debug=False,
-            verify=False,
-            profile=False,
-        )
-
-    @classmethod
-    def profile_build(cls) -> ExecutionOptions:
-        return cls.create(
-            opt=OptimizationLevel.O2,
-            mode=ExecutionMode.GRAPH,
-            profile=True,
-            trace=True,
-        )
-
-    @classmethod
-    def lazy_build(cls) -> ExecutionOptions:
-        return cls.create(
-            opt=OptimizationLevel.O2,
-            mode=ExecutionMode.LAZY,
-        )
-
-    @property
-    def is_optimization_enabled(self, opt_name: str) -> bool:
-        if opt_name in self.disable_optimizations:
-            return False
-        if opt_name in self.enable_optimizations:
-            return True
-        return self.optimization_level >= OptimizationLevel.O1
-
-    def get_backend_option(self, key: str, default: Any = None) -> Any:
-        return self.backend_options.get(key, default)
-
-    def get_compile_option(self, key: str, default: Any = None) -> Any:
-        return self.compile_options.get(key, default)
-
-    def get_runtime_option(self, key: str, default: Any = None) -> Any:
-        return self.runtime_options.get(key, default)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "optimization_level": self.optimization_level.name,
-            "mode": self.mode.name,
-            "debug": self.debug,
-            "verify": self.verify,
-            "profile": self.profile,
-            "trace": self.trace,
-            "timeout_ms": self.timeout_ms,
-            "memory_limit_bytes": self.memory_limit_bytes,
-            "validate": self.validate,
-            "dump_graph": self.dump_graph,
-            "dump_schedule": self.dump_schedule,
-            "dump_asm": self.dump_asm,
-            "enable_optimizations": list(self.enable_optimizations),
-            "disable_optimizations": list(self.disable_optimizations),
-            "backend_options": self.backend_options,
-            "compile_options": self.compile_options,
-            "runtime_options": self.runtime_options,
-        }
-
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> ExecutionOptions:
-        opt = cls()
-        opt.optimization_level = OptimizationLevel.from_string(data.get("optimization_level", "O2"))
-        opt.mode = ExecutionMode.from_string(data.get("mode", "EAGER"))
-        opt.debug = data.get("debug", False)
-        opt.verify = data.get("verify", False)
-        opt.profile = data.get("profile", False)
-        opt.trace = data.get("trace", False)
-        opt.timeout_ms = data.get("timeout_ms")
-        opt.memory_limit_bytes = data.get("memory_limit_bytes")
-        opt.validate = data.get("validate", False)
-        opt.dump_graph = data.get("dump_graph", False)
-        opt.dump_schedule = data.get("dump_schedule", False)
-        opt.dump_asm = data.get("dump_asm", False)
-        opt.enable_optimizations = set(data.get("enable_optimizations", []))
-        opt.disable_optimizations = set(data.get("disable_optimizations", []))
-        opt.backend_options = data.get("backend_options", {})
-        opt.compile_options = data.get("compile_options", {})
-        opt.runtime_options = data.get("runtime_options", {})
-        return opt
-
-
-@dataclass
-class ProfilingResult:
-    kernel_name: str
-    duration_ms: float
-    memory_read_bytes: int = 0
-    memory_write_bytes: int = 0
-    compute_ops: int = 0
-    cache_misses: int = 0
-
-
-@dataclass
-class ProfilingStats:
-    total_kernels: int = 0
-    total_duration_ms: float = 0.0
-    total_memory_read_bytes: int = 0
-    total_memory_write_bytes: int = 0
-    total_compute_ops: int = 0
-    kernel_profiles: List[ProfilingResult] = field(default_factory=list)
-
-    def add_kernel(self, profile: ProfilingResult) -> None:
-        self.kernel_profiles.append(profile)
-        self.total_kernels += 1
-        self.total_duration_ms += profile.duration_ms
-        self.total_memory_read_bytes += profile.memory_read_bytes
-        self.total_memory_write_bytes += profile.memory_write_bytes
-        self.total_compute_ops += profile.compute_ops
-
-    def summary(self) -> str:
-        lines = [
-            "=" * 60,
-            "Profiling Summary",
-            "=" * 60,
-            f"Total kernels: {self.total_kernels}",
-            f"Total duration: {self.total_duration_ms:.3f} ms",
-            f"Total memory read: {self.total_memory_read_bytes / (1024*1024):.2f} MB",
-            f"Total memory write: {self.total_memory_write_bytes / (1024*1024):.2f} MB",
-            f"Total compute ops: {self.total_compute_ops}",
-            "",
-            "Top 5 kernels by duration:",
-        ]
-
-        sorted_kernels = sorted(self.kernel_profiles, key=lambda x: x.duration_ms, reverse=True)
-        for i, p in enumerate(sorted_kernels[:5]):
-            percentage = (p.duration_ms / self.total_duration_ms * 100) if self.total_duration_ms > 0 else 0
-            lines.append(f"  {i+1}. {p.kernel_name}: {p.duration_ms:.3f} ms ({percentage:.1f}%)")
-
-        return "\n".join(lines)
-
-
 class ExecutionState(Enum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class ExecutionMode(Enum):
+    EAGER = "eager"
+    LAZY = "lazy"
+
+
+class OptimizationLevel(Enum):
+    O0 = 0
+    O1 = 1
+    O2 = 2
+    O3 = 3
+
+    @property
+    def enable_constant_folding(self) -> bool:
+        return self.value >= OptimizationLevel.O0.value
+
+    @property
+    def enable_common_subexpression_elimination(self) -> bool:
+        return self.value >= OptimizationLevel.O1.value
+
+    @property
+    def enable_dead_code_elimination(self) -> bool:
+        return self.value >= OptimizationLevel.O1.value
+
+    @property
+    def enable_operator_fusion(self) -> bool:
+        return self.value >= OptimizationLevel.O2.value
+
+    @property
+    def enable_loop_optimization(self) -> bool:
+        return self.value >= OptimizationLevel.O2.value
+
+    @property
+    def enable_memopt(self) -> bool:
+        return self.value >= OptimizationLevel.O3.value
+
+    @property
+    def enable_parallelization(self) -> bool:
+        return self.value >= OptimizationLevel.O3.value
+
+    @classmethod
+    def from_str(cls, s: str) -> "OptimizationLevel":
+        s_lower = s.lower()
+        if s_lower in {"o0", "0"}:
+            return cls.O0
+        elif s_lower in {"o1", "1"}:
+            return cls.O1
+        elif s_lower in {"o2", "2"}:
+            return cls.O2
+        elif s_lower in {"o3", "3"}:
+            return cls.O3
+        else:
+            return cls.O0
+
+    @classmethod
+    def from_int(cls, i: int) -> "OptimizationLevel":
+        if i <= 0:
+            return cls.O0
+        elif i == 1:
+            return cls.O1
+        elif i == 2:
+            return cls.O2
+        else:
+            return cls.O3
 
 
 @dataclass
@@ -409,3 +231,111 @@ def with_context(ctx: ExecutionContext):
         yield ctx
     finally:
         ContextManager.pop()
+
+
+@dataclass
+class OptimizationConfig:
+    level: OptimizationLevel = OptimizationLevel.O2
+    constant_folding: bool = True
+    common_subexpression_elimination: bool = True
+    dead_code_elimination: bool = True
+    operator_fusion: bool = False
+    loop_optimization: bool = False
+    memopt: bool = False
+    parallelization: bool = False
+    custom_passes: List[str] = field(default_factory=list)
+
+    @classmethod
+    def from_level(cls, level: Union[OptimizationLevel, int, str]) -> "OptimizationConfig":
+        if isinstance(level, str):
+            level = OptimizationLevel.from_str(level)
+        elif isinstance(level, int):
+            level = OptimizationLevel.from_int(level)
+
+        return cls(
+            level=level,
+            constant_folding=level.enable_constant_folding,
+            common_subexpression_elimination=level.enable_common_subexpression_elimination,
+            dead_code_elimination=level.enable_dead_code_elimination,
+            operator_fusion=level.enable_operator_fusion,
+            loop_optimization=level.enable_loop_optimization,
+            memopt=level.enable_memopt,
+            parallelization=level.enable_parallelization,
+        )
+
+    @classmethod
+    def o0(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O0)
+
+    @classmethod
+    def o1(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O1)
+
+    @classmethod
+    def o2(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O2)
+
+    @classmethod
+    def o3(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O3)
+
+
+@dataclass
+class ExecutionConfig:
+    mode: ExecutionMode = ExecutionMode.EAGER
+    optimization: OptimizationConfig = field(default_factory=OptimizationConfig.o2)
+    device: str = "CPU"
+    debug: bool = False
+    profile: bool = False
+    validate: bool = True
+    max_workers: Optional[int] = None
+    timeout_sec: Optional[float] = None
+    extra_args: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def eager(cls, optimization: Union[OptimizationConfig, OptimizationLevel, int, str] = OptimizationLevel.O0,
+              device: str = "CPU") -> "ExecutionConfig":
+        if not isinstance(optimization, OptimizationConfig):
+            optimization = OptimizationConfig.from_level(optimization)
+        return cls(
+            mode=ExecutionMode.EAGER,
+            optimization=optimization,
+            device=device,
+        )
+
+    @classmethod
+    def lazy(cls, optimization: Union[OptimizationConfig, OptimizationLevel, int, str] = OptimizationLevel.O2,
+             device: str = "CPU") -> "ExecutionConfig":
+        if not isinstance(optimization, OptimizationConfig):
+            optimization = OptimizationConfig.from_level(optimization)
+        return cls(
+            mode=ExecutionMode.LAZY,
+            optimization=optimization,
+            device=device,
+        )
+
+    @property
+    def is_eager(self) -> bool:
+        return self.mode == ExecutionMode.EAGER
+
+    @property
+    def is_lazy(self) -> bool:
+        return self.mode == ExecutionMode.LAZY
+
+    @property
+    def opt_level(self) -> OptimizationLevel:
+        return self.optimization.level
+
+
+@dataclass
+class ExecResult:
+    success: bool
+    error: Optional[Exception] = None
+    stats: ExecutionStats = field(default_factory=ExecutionStats)
+    outputs: Dict[str, Any] = field(default_factory=dict)
+    buffers: Dict[Any, Any] = field(default_factory=dict)
+    optimization_stats: Dict[str, int] = field(default_factory=dict)
+    config_used: Optional[ExecutionConfig] = None
+
+    def __bool__(self) -> bool:
+        return self.success
