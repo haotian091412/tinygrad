@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TinyGrad 算子查看器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+        
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 20px;
+        }
+        
+        .operators-panel {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            overflow: hidden;
+        }
+        
+        .toolbar {
+            padding: 20px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+        }
+        
+        .search-filter {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .search-box {
+            flex: 1;
+            min-width: 200px;
+            position: relative;
+        }
+        
+        .search-box input {
+            width: 100%;
+            padding: 12px 15px 12px 45px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+        
+        .search-box input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+        
+        .search-box::before {
+            content: '🔍';
+            position: absolute;
+            left: 15px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 16px;
+        }
+        
+        .filter-box select {
+            padding: 12px 40px 12px 15px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 14px;
+            background: white;
+            cursor: pointer;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23666' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 15px center;
+            transition: all 0.3s ease;
+        }
+        
+        .filter-box select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .stats-bar {
+            display: flex;
+            gap: 20px;
+            padding: 15px 20px;
+            background: #fff;
+            border-bottom: 1px solid #e9ecef;
+        }
+        
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #666;
+        }
+        
+        .stat-item .count {
+            font-weight: 600;
+            color: #667eea;
+            font-size: 18px;
+        }
+        
+        .table-container {
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        thead {
+            position: sticky;
+            top: 0;
+            background: #fff;
+            z-index: 10;
+        }
+        
+        th {
+            padding: 15px 20px;
+            text-align: left;
+            font-weight: 600;
+            color: #333;
+            border-bottom: 2px solid #e9ecef;
+            background: #fafafa;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        td {
+            padding: 15px 20px;
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 14px;
+            color: #333;
+        }
+        
+        tr {
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        tr:hover {
+            background: #f8f9ff;
+        }
+        
+        tr.selected {
+            background: #eef2ff;
+        }
+        
+        .op-name {
+            font-weight: 600;
+            color: #667eea;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        
+        .op-category {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .category-数学运算 {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        
+        .category-张量变换 {
+            background: #e8f5e9;
+            color: #388e3c;
+        }
+        
+        .category-约简操作 {
+            background: #fff3e0;
+            color: #f57c00;
+        }
+        
+        .category-神经网络算子 {
+            background: #fce4ec;
+            color: #c2185b;
+        }
+        
+        .category-创建操作 {
+            background: #f3e5f5;
+            color: #7b1fa2;
+        }
+        
+        .category-其他 {
+            background: #eceff1;
+            color: #546e7a;
+        }
+        
+        .supports-grad {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        
+        .grad-yes {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .grad-no {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .param-count {
+            font-weight: 500;
+            color: #666;
+        }
+        
+        .detail-panel {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            overflow: hidden;
+            position: sticky;
+            top: 20px;
+            max-height: calc(100vh - 40px);
+            overflow-y: auto;
+        }
+        
+        .detail-header {
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .detail-header h2 {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        
+        .detail-header .category-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 20px;
+            font-size: 12px;
+            backdrop-filter: blur(10px);
+        }
+        
+        .detail-body {
+            padding: 20px;
+        }
+        
+        .detail-section {
+            margin-bottom: 25px;
+        }
+        
+        .detail-section h3 {
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #666;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+        
+        .detail-section p {
+            color: #333;
+            line-height: 1.6;
+            font-size: 14px;
+        }
+        
+        .params-table {
+            width: 100%;
+        }
+        
+        .params-table th,
+        .params-table td {
+            padding: 10px;
+            font-size: 13px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .params-table th {
+            background: #fafafa;
+            font-weight: 600;
+        }
+        
+        .params-table .param-name {
+            font-weight: 600;
+            color: #667eea;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        
+        .params-table .default-value {
+            color: #666;
+            font-style: italic;
+        }
+        
+        .code-example {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            line-height: 1.5;
+        }
+        
+        .code-example .keyword {
+            color: #569cd6;
+        }
+        
+        .code-example .function {
+            color: #dcdcaa;
+        }
+        
+        .code-example .string {
+            color: #ce9178;
+        }
+        
+        .code-example .comment {
+            color: #6a9955;
+        }
+        
+        .code-example .number {
+            color: #b5cea8;
+        }
+        
+        .shape-info {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .shape-box {
+            flex: 1;
+            min-width: 120px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .shape-box .label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        .shape-box .value {
+            font-weight: 600;
+            color: #333;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        
+        .similar-ops {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        
+        .similar-op-tag {
+            padding: 6px 12px;
+            background: #eef2ff;
+            color: #667eea;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: 'Monaco', 'Menlo', monospace;
+        }
+        
+        .similar-op-tag:hover {
+            background: #667eea;
+            color: white;
+        }
+        
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 300px;
+            color: #999;
+        }
+        
+        .empty-state .icon {
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+        
+        .empty-state p {
+            font-size: 14px;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .loading::after {
+            content: '';
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #667eea;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-left: 10px;
+            vertical-align: middle;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .no-results {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        
+        .no-results .icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+        
+        @media (max-width: 1200px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            
+            .detail-panel {
+                position: static;
+                max-height: none;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.8rem;
+            }
+            
+            .search-filter {
+                flex-direction: column;
+            }
+            
+            .search-box {
+                min-width: 100%;
+            }
+            
+            .filter-box select {
+                width: 100%;
+            }
+            
+            .stats-bar {
+                flex-wrap: wrap;
+            }
+            
+            th:nth-child(3),
+            td:nth-child(3),
+            th:nth-child(4),
+            td:nth-child(4) {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>TinyGrad 算子查看器</h1>
+            <p>探索 tinygrad 框架的所有算子，支持搜索、筛选和详情查看</p>
+        </div>
+        
+        <div class="main-content">
+            <div class="operators-panel">
+                <div class="toolbar">
+                    <div class="search-filter">
+                        <div class="search-box">
+                            <input type="text" id="searchInput" placeholder="搜索算子名称或描述...">
+                        </div>
+                        <div class="filter-box">
+                            <select id="categoryFilter">
+                                <option value="全部">全部类型</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="stats-bar">
+                    <div class="stat-item">
+                        <span class="count" id="totalCount">0</span>
+                        <span>个算子</span>
+                    </div>
+                    <div class="stat-item">
+                        <span class="count" id="filteredCount">0</span>
+                        <span>个筛选结果</span>
+                    </div>
+                </div>
+                
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>算子名称</th>
+                                <th>类型</th>
+                                <th>参数数量</th>
+                                <th>梯度支持</th>
+                            </tr>
+                        </thead>
+                        <tbody id="operatorsTable">
+                            <tr>
+                                <td colspan="4">
+                                    <div class="loading">加载中</div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <div class="detail-panel" id="detailPanel">
+                <div class="empty-state">
+                    <div class="icon">👆</div>
+                    <p>点击左侧算子查看详情</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let allOperators = [];
+        let selectedOperator = null;
+        let categories = [];
+
+        async function init() {
+            await loadCategories();
+            await loadOperators();
+            setupEventListeners();
+        }
+
+        async function loadCategories() {
+            try {
+                const response = await fetch('/api/categories');
+                const data = await response.json();
+                if (data.success) {
+                    categories = data.categories;
+                    const select = document.getElementById('categoryFilter');
+                    select.innerHTML = '';
+                    categories.forEach(cat => {
+                        const option = document.createElement('option');
+                        option.value = cat;
+                        option.textContent = cat;
+                        select.appendChild(option);
+                    });
+                }
+            } catch (error) {
+                console.error('加载分类失败:', error);
+            }
+        }
+
+        async function loadOperators() {
+            try {
+                const searchQuery = document.getElementById('searchInput').value;
+                const category = document.getElementById('categoryFilter').value;
+                
+                let url = '/api/operators';
+                const params = new URLSearchParams();
+                if (searchQuery) params.append('search', searchQuery);
+                if (category && category !== '全部') params.append('category', category);
+                
+                if (params.toString()) {
+                    url += '?' + params.toString();
+                }
+                
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                if (data.success) {
+                    allOperators = data.operators;
+                    document.getElementById('totalCount').textContent = allOperators.length;
+                    document.getElementById('filteredCount').textContent = data.count;
+                    renderOperatorsTable();
+                }
+            } catch (error) {
+                console.error('加载算子失败:', error);
+                document.getElementById('operatorsTable').innerHTML = `
+                    <tr>
+                        <td colspan="4">
+                            <div class="no-results">
+                                <div class="icon">❌</div>
+                                <p>加载失败，请刷新页面重试</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }
+        }
+
+        function renderOperatorsTable() {
+            const tbody = document.getElementById('operatorsTable');
+            
+            if (allOperators.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="4">
+                            <div class="no-results">
+                                <div class="icon">🔍</div>
+                                <p>没有找到匹配的算子</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            tbody.innerHTML = allOperators.map(op => `
+                <tr data-name="${op.name}" class="${selectedOperator === op.name ? 'selected' : ''}" onclick="selectOperator('${op.name}')">
+                    <td><span class="op-name">${op.name}</span></td>
+                    <td><span class="op-category category-${op.category}">${op.category}</span></td>
+                    <td><span class="param-count">${op.num_params}</span></td>
+                    <td>
+                        <span class="supports-grad ${op.supports_gradient ? 'grad-yes' : 'grad-no'}">
+                            ${op.supports_gradient ? '✓ 支持' : '✗ 不支持'}
+                        </span>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function selectOperator(name) {
+            selectedOperator = name;
+            renderOperatorsTable();
+            
+            try {
+                const response = await fetch(`/api/operators/${encodeURIComponent(name)}`);
+                const data = await response.json();
+                
+                if (data.success) {
+                    renderOperatorDetail(data.operator, data.similar_operators);
+                }
+            } catch (error) {
+                console.error('加载算子详情失败:', error);
+            }
+        }
+
+        function renderOperatorDetail(op, similarOps) {
+            const panel = document.getElementById('detailPanel');
+            
+            let paramsHtml = '';
+            if (op.parameters && op.parameters.length > 0) {
+                paramsHtml = `
+                    <div class="detail-section">
+                        <h3>参数列表</h3>
+                        <table class="params-table">
+                            <thead>
+                                <tr>
+                                    <th>参数名</th>
+                                    <th>默认值</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${op.parameters.map(p => `
+                                    <tr>
+                                        <td><span class="param-name">${p.name}</span></td>
+                                        <td><span class="default-value">${p.has_default ? (p.default || 'None') : '(必需)'}</span></td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+            }
+            
+            let exampleHtml = '';
+            if (op.example) {
+                exampleHtml = `
+                    <div class="detail-section">
+                        <h3>使用示例</h3>
+                        <pre class="code-example">${escapeHtml(op.example)}</pre>
+                    </div>
+                `;
+            }
+            
+            let similarHtml = '';
+            if (similarOps && similarOps.length > 0) {
+                similarHtml = `
+                    <div class="detail-section">
+                        <h3>相关算子</h3>
+                        <div class="similar-ops">
+                            ${similarOps.map(s => `
+                                <span class="similar-op-tag" onclick="selectOperator('${s.name}')">${s.name}</span>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            panel.innerHTML = `
+                <div class="detail-header">
+                    <h2>${op.name}</h2>
+                    <span class="category-badge">${op.category}</span>
+                </div>
+                <div class="detail-body">
+                    ${op.description ? `
+                        <div class="detail-section">
+                            <h3>描述</h3>
+                            <p>${escapeHtml(op.description)}</p>
+                        </div>
+                    ` : ''}
+                    
+                    <div class="detail-section">
+                        <h3>基本信息</h3>
+                        <div class="shape-info">
+                            <div class="shape-box">
+                                <div class="label">梯度支持</div>
+                                <div class="value">${op.supports_gradient ? '✓ 是' : '✗ 否'}</div>
+                            </div>
+                            <div class="shape-box">
+                                <div class="label">参数数量</div>
+                                <div class="value">${op.num_params}</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    ${paramsHtml}
+                    ${exampleHtml}
+                    ${similarHtml}
+                </div>
+            `;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        function setupEventListeners() {
+            const searchInput = document.getElementById('searchInput');
+            const categoryFilter = document.getElementById('categoryFilter');
+            
+            const debouncedSearch = debounce(() => {
+                loadOperators();
+            }, 300);
+            
+            searchInput.addEventListener('input', debouncedSearch);
+            categoryFilter.addEventListener('change', loadOperators);
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
