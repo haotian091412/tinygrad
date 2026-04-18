@@ -1,3 +1,35 @@
 [run]
 source = tinygrad
 branch = True
+omit = 
+    */__pycache__/*
+    */test/*
+    */extra/*
+    */examples/*
+    */docs/*
+    */.venv/*
+    */tinygrad/runtime/autogen/*
+
+[report]
+exclude_lines =
+    pragma: no cover
+    def __repr__
+    if __name__ == .__main__.:
+    raise AssertionError
+    raise NotImplementedError
+    if 0:
+    if __debug__:
+    class .*\bProtocol\):
+    @(abc\.)?abstractmethod
+
+show_missing = True
+skip_covered = True
+fail_under = 0
+precision = 2
+
+[html]
+directory = htmlcov
+title = tinygrad Coverage Report
+
+[xml]
+output = coverage.xml
