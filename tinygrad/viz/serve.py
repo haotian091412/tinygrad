@@ -43,6 +43,7 @@ from tinygrad.uop.ops import TrackedGraphRewrite, RewriteTrace, UOp, Ops, GroupO
 from tinygrad.uop.ops import print_uops, range_start, multirange_str
 from tinygrad.device import ProfileDeviceEvent, ProfileGraphEvent, ProfileGraphEntry, ProfileProgramEvent
 from tinygrad.dtype import dtypes
+from tinygrad.viz.uop_graph import uop_to_graph, graph_to_json
 
 uops_colors = {Ops.LOAD: "#ffc0c0", Ops.STORE: "#87CEEB", Ops.CONST: "#e0e0e0", Ops.VCONST: "#e0e0e0", Ops.REDUCE: "#FF5B5B",
                **{x:"#f2cb91" for x in {Ops.DEFINE_LOCAL, Ops.DEFINE_REG}}, Ops.REDUCE_AXIS: "#FF6B6B", Ops.SHAPED_WMMA: "#FF5B5B",
@@ -713,6 +714,19 @@ class Handler(HTTPRequestHandler):
 
     if (url:=urlparse(self.path)).path == "/":
       with open(os.path.join(os.path.dirname(__file__), "index.html"), "rb") as f: ret = f.read()
+    elif url.path == "/uop-graph":
+      with open(os.path.join(os.path.dirname(__file__), "uop_graph.html"), "rb") as f: ret = f.read()
+    elif url.path == "/uop-graph-data":
+      qs = parse_qs(url.query)
+      ctx = get_int(qs, "ctx")
+      step = get_int(qs, "step")
+      if ctx < len(data.ctxs) and step < len(data.ctxs[ctx]["steps"]):
+        rewrite_data = data.trace.rewrites[ctx][step-1] if step > 0 else data.trace.rewrites[ctx][0]
+        uop = _reconstruct(data, rewrite_data.sink)
+        graph = uop_to_graph(uop)
+        ret, content_type = graph_to_json(graph).encode(), "application/json"
+      else:
+        status_code = 404
     elif self.path.startswith(("/assets/", "/js/")) and '/..' not in self.path:
       try:
         with open(os.path.join(os.path.dirname(__file__), self.path.strip('/')), "rb") as f: ret = f.read()
