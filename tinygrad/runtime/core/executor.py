@@ -7,9 +7,12 @@ from tinygrad.ir.node import IRNode, IRGraph
 from tinygrad.ir.ops import IROp, GroupOp
 from tinygrad.runtime.core.context import (
     ExecutionContext, ExecutionState, ExecutionStats, BufferHandle,
+    ExecutionConfig, ExecutionMode, OptimizationConfig, OptimizationLevel,
     current_context, with_context
 )
 from tinygrad.runtime.core.scheduler import Scheduler, Schedule, ScheduleItem
+from tinygrad.runtime.core.optimizer import Optimizer, optimize_graph, OptimizationResult
+from tinygrad.runtime.core.lazy import LazyExecutor, lazy_scope, eager_scope
 from tinygrad.backend.base import Backend
 from tinygrad.backend.registry import get_backend, BackendRegistry
 from tinygrad.dtype import DType
@@ -25,25 +28,63 @@ class ExecResult:
     stats: ExecutionStats = field(default_factory=ExecutionStats)
     outputs: Dict[str, Any] = field(default_factory=dict)
     buffers: Dict[IRNode, Any] = field(default_factory=dict)
+    optimization_stats: Dict[str, int] = field(default_factory=dict)
+    config_used: Optional[ExecutionConfig] = None
 
     def __bool__(self) -> bool:
         return self.success
 
 
 class Executor:
-    def __init__(self, backend: Optional[Union[str, Backend]] = None):
+    def __init__(self,
+                 backend: Optional[Union[str, Backend]] = None,
+                 config: Optional[ExecutionConfig] = None,
+                 optimization: Optional[Union[OptimizationConfig, OptimizationLevel, int, str]] = None):
+        if config is None:
+            config = ExecutionConfig()
+
+        if optimization is not None:
+            if not isinstance(optimization, OptimizationConfig):
+                optimization = OptimizationConfig.from_level(optimization)
+            config.optimization = optimization
+
         if isinstance(backend, str):
             self.backend = get_backend(backend)
+            config.device = backend
         elif backend is None:
-            self.backend = get_backend("CPU")
+            if config.device:
+                self.backend = get_backend(config.device)
+            else:
+                self.backend = get_backend("CPU")
         else:
             self.backend = backend
 
+        self.config = config
         self.scheduler = Scheduler()
+        self._optimizer: Optional[Optimizer] = None
+
+    @property
+    def optimizer(self) -> Optimizer:
+        if self._optimizer is None:
+            self._optimizer = Optimizer(self.config.optimization)
+        return self._optimizer
+
+    @property
+    def opt_level(self) -> OptimizationLevel:
+        return self.config.opt_level
+
+    @property
+    def is_eager(self) -> bool:
+        return self.config.is_eager
+
+    @property
+    def is_lazy(self) -> bool:
+        return self.config.is_lazy
 
     def execute(self, graph_or_schedule: Union[IRGraph, Schedule, IRNode],
                 context: Optional[ExecutionContext] = None,
-                variable_bindings: Optional[Dict[str, int]] = None) -> ExecResult:
+                variable_bindings: Optional[Dict[str, int]] = None,
+                optimize: bool = True) -> ExecResult:
         if context is None:
             context = current_context()
 
@@ -52,10 +93,27 @@ class Executor:
                 context.bind_variable(name, value)
 
         schedule: Schedule
+        optimization_stats: Dict[str, int] = {}
+
         if isinstance(graph_or_schedule, IRGraph):
-            schedule = self.scheduler.schedule(graph_or_schedule)
+            graph = graph_or_schedule
+            if optimize and self.config.opt_level != OptimizationLevel.O0:
+                opt_result = self.optimizer.optimize(graph)
+                if opt_result.success:
+                    graph = opt_result.optimized_graph
+                    optimization_stats = opt_result.stats
+                else:
+                    pass
+            schedule = self.scheduler.schedule(graph)
         elif isinstance(graph_or_schedule, IRNode):
-            schedule = self.scheduler.schedule([graph_or_schedule])
+            graph = IRGraph()
+            graph.add_output(graph_or_schedule)
+            if optimize and self.config.opt_level != OptimizationLevel.O0:
+                opt_result = self.optimizer.optimize(graph)
+                if opt_result.success:
+                    graph = opt_result.optimized_graph
+                    optimization_stats = opt_result.stats
+            schedule = self.scheduler.schedule(graph)
         else:
             schedule = graph_or_schedule
 
@@ -70,6 +128,8 @@ class Executor:
                 success=False,
                 error=e,
                 stats=context.stats,
+                optimization_stats=optimization_stats,
+                config_used=self.config,
             )
 
         end_time = time.perf_counter()
@@ -79,6 +139,8 @@ class Executor:
             success=True,
             stats=context.stats,
             buffers={node: handle.handle for node, handle in context.buffers.items()},
+            optimization_stats=optimization_stats,
+            config_used=self.config,
         )
 
     def _prepare_buffers(self, schedule: Schedule, context: ExecutionContext) -> None:
@@ -247,22 +309,91 @@ class Executor:
 
 def execute(graph_or_node: Union[IRGraph, IRNode],
             backend: Optional[Union[str, Backend]] = None,
-            variable_bindings: Optional[Dict[str, int]] = None) -> ExecResult:
-    executor = Executor(backend)
-    return executor.execute(graph_or_node, variable_bindings=variable_bindings)
+            mode: Optional[Union[str, ExecutionMode]] = None,
+            optimization_level: Optional[Union[int, str, OptimizationLevel]] = None,
+            variable_bindings: Optional[Dict[str, int]] = None,
+            config: Optional[ExecutionConfig] = None,
+            optimize: bool = True) -> ExecResult:
+    if config is None:
+        config = ExecutionConfig()
+
+    if mode is not None:
+        if isinstance(mode, str):
+            if mode.lower() == "eager":
+                config.mode = ExecutionMode.EAGER
+            else:
+                config.mode = ExecutionMode.LAZY
+        else:
+            config.mode = mode
+
+    if optimization_level is not None:
+        config.optimization = OptimizationConfig.from_level(optimization_level)
+
+    if config.is_lazy:
+        if isinstance(graph_or_node, IRNode):
+            graph = IRGraph()
+            graph.add_output(graph_or_node)
+        else:
+            graph = graph_or_node
+
+        lazy_executor = LazyExecutor(config, backend)
+        for output in graph.outputs:
+            lazy_executor.add_operation(output, is_output=True)
+        return lazy_executor.execute()
+
+    executor = Executor(backend=backend, config=config)
+    return executor.execute(graph_or_node, variable_bindings=variable_bindings, optimize=optimize)
 
 
 def execute_graph(graph: IRGraph,
                   backend: Optional[Union[str, Backend]] = None,
-                  context: Optional[ExecutionContext] = None) -> ExecResult:
-    executor = Executor(backend)
-    return executor.execute(graph, context=context)
+                  context: Optional[ExecutionContext] = None,
+                  mode: Optional[Union[str, ExecutionMode]] = None,
+                  optimization_level: Optional[Union[int, str, OptimizationLevel]] = None,
+                  optimize: bool = True) -> ExecResult:
+    config = ExecutionConfig()
+    if mode is not None:
+        if isinstance(mode, str):
+            if mode.lower() == "eager":
+                config = ExecutionConfig.eager()
+            else:
+                config = ExecutionConfig.lazy()
+        else:
+            if mode == ExecutionMode.EAGER:
+                config = ExecutionConfig.eager()
+            else:
+                config = ExecutionConfig.lazy()
+
+    if optimization_level is not None:
+        config.optimization = OptimizationConfig.from_level(optimization_level)
+
+    executor = Executor(backend=backend, config=config)
+    return executor.execute(graph, context=context, optimize=optimize)
 
 
 def execute_nodes(nodes: List[IRNode],
                   backend: Optional[Union[str, Backend]] = None,
-                  context: Optional[ExecutionContext] = None) -> ExecResult:
-    scheduler = Scheduler()
-    schedule = scheduler.schedule(nodes)
-    executor = Executor(backend)
-    return executor.execute(schedule, context=context)
+                  context: Optional[ExecutionContext] = None,
+                  mode: Optional[Union[str, ExecutionMode]] = None,
+                  optimization_level: Optional[Union[int, str, OptimizationLevel]] = None,
+                  optimize: bool = True) -> ExecResult:
+    graph = IRGraph()
+    graph.outputs = list(nodes)
+    return execute_graph(graph, backend=backend, context=context, mode=mode,
+                         optimization_level=optimization_level, optimize=optimize)
+
+
+def execute_eager(graph_or_node: Union[IRGraph, IRNode],
+                  backend: Optional[Union[str, Backend]] = None,
+                  optimization_level: Optional[Union[int, str, OptimizationLevel]] = OptimizationLevel.O0,
+                  variable_bindings: Optional[Dict[str, int]] = None) -> ExecResult:
+    config = ExecutionConfig.eager(optimization=optimization_level)
+    return execute(graph_or_node, backend=backend, config=config, variable_bindings=variable_bindings)
+
+
+def execute_lazy(graph_or_node: Union[IRGraph, IRNode],
+                 backend: Optional[Union[str, Backend]] = None,
+                 optimization_level: Optional[Union[int, str, OptimizationLevel]] = OptimizationLevel.O2,
+                 variable_bindings: Optional[Dict[str, int]] = None) -> ExecResult:
+    config = ExecutionConfig.lazy(optimization=optimization_level)
+    return execute(graph_or_node, backend=backend, config=config, variable_bindings=variable_bindings)

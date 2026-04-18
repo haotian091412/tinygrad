@@ -19,6 +19,71 @@ class ExecutionState(Enum):
     FAILED = "failed"
 
 
+class ExecutionMode(Enum):
+    EAGER = "eager"
+    LAZY = "lazy"
+
+
+class OptimizationLevel(Enum):
+    O0 = 0
+    O1 = 1
+    O2 = 2
+    O3 = 3
+
+    @property
+    def enable_constant_folding(self) -> bool:
+        return self.value >= OptimizationLevel.O0.value
+
+    @property
+    def enable_common_subexpression_elimination(self) -> bool:
+        return self.value >= OptimizationLevel.O1.value
+
+    @property
+    def enable_dead_code_elimination(self) -> bool:
+        return self.value >= OptimizationLevel.O1.value
+
+    @property
+    def enable_operator_fusion(self) -> bool:
+        return self.value >= OptimizationLevel.O2.value
+
+    @property
+    def enable_loop_optimization(self) -> bool:
+        return self.value >= OptimizationLevel.O2.value
+
+    @property
+    def enable_memopt(self) -> bool:
+        return self.value >= OptimizationLevel.O3.value
+
+    @property
+    def enable_parallelization(self) -> bool:
+        return self.value >= OptimizationLevel.O3.value
+
+    @classmethod
+    def from_str(cls, s: str) -> "OptimizationLevel":
+        s_lower = s.lower()
+        if s_lower in {"o0", "0"}:
+            return cls.O0
+        elif s_lower in {"o1", "1"}:
+            return cls.O1
+        elif s_lower in {"o2", "2"}:
+            return cls.O2
+        elif s_lower in {"o3", "3"}:
+            return cls.O3
+        else:
+            return cls.O0
+
+    @classmethod
+    def from_int(cls, i: int) -> "OptimizationLevel":
+        if i <= 0:
+            return cls.O0
+        elif i == 1:
+            return cls.O1
+        elif i == 2:
+            return cls.O2
+        else:
+            return cls.O3
+
+
 @dataclass
 class BufferHandle:
     device: str
@@ -166,3 +231,111 @@ def with_context(ctx: ExecutionContext):
         yield ctx
     finally:
         ContextManager.pop()
+
+
+@dataclass
+class OptimizationConfig:
+    level: OptimizationLevel = OptimizationLevel.O2
+    constant_folding: bool = True
+    common_subexpression_elimination: bool = True
+    dead_code_elimination: bool = True
+    operator_fusion: bool = False
+    loop_optimization: bool = False
+    memopt: bool = False
+    parallelization: bool = False
+    custom_passes: List[str] = field(default_factory=list)
+
+    @classmethod
+    def from_level(cls, level: Union[OptimizationLevel, int, str]) -> "OptimizationConfig":
+        if isinstance(level, str):
+            level = OptimizationLevel.from_str(level)
+        elif isinstance(level, int):
+            level = OptimizationLevel.from_int(level)
+
+        return cls(
+            level=level,
+            constant_folding=level.enable_constant_folding,
+            common_subexpression_elimination=level.enable_common_subexpression_elimination,
+            dead_code_elimination=level.enable_dead_code_elimination,
+            operator_fusion=level.enable_operator_fusion,
+            loop_optimization=level.enable_loop_optimization,
+            memopt=level.enable_memopt,
+            parallelization=level.enable_parallelization,
+        )
+
+    @classmethod
+    def o0(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O0)
+
+    @classmethod
+    def o1(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O1)
+
+    @classmethod
+    def o2(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O2)
+
+    @classmethod
+    def o3(cls) -> "OptimizationConfig":
+        return cls.from_level(OptimizationLevel.O3)
+
+
+@dataclass
+class ExecutionConfig:
+    mode: ExecutionMode = ExecutionMode.EAGER
+    optimization: OptimizationConfig = field(default_factory=OptimizationConfig.o2)
+    device: str = "CPU"
+    debug: bool = False
+    profile: bool = False
+    validate: bool = True
+    max_workers: Optional[int] = None
+    timeout_sec: Optional[float] = None
+    extra_args: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def eager(cls, optimization: Union[OptimizationConfig, OptimizationLevel, int, str] = OptimizationLevel.O0,
+              device: str = "CPU") -> "ExecutionConfig":
+        if not isinstance(optimization, OptimizationConfig):
+            optimization = OptimizationConfig.from_level(optimization)
+        return cls(
+            mode=ExecutionMode.EAGER,
+            optimization=optimization,
+            device=device,
+        )
+
+    @classmethod
+    def lazy(cls, optimization: Union[OptimizationConfig, OptimizationLevel, int, str] = OptimizationLevel.O2,
+             device: str = "CPU") -> "ExecutionConfig":
+        if not isinstance(optimization, OptimizationConfig):
+            optimization = OptimizationConfig.from_level(optimization)
+        return cls(
+            mode=ExecutionMode.LAZY,
+            optimization=optimization,
+            device=device,
+        )
+
+    @property
+    def is_eager(self) -> bool:
+        return self.mode == ExecutionMode.EAGER
+
+    @property
+    def is_lazy(self) -> bool:
+        return self.mode == ExecutionMode.LAZY
+
+    @property
+    def opt_level(self) -> OptimizationLevel:
+        return self.optimization.level
+
+
+@dataclass
+class ExecResult:
+    success: bool
+    error: Optional[Exception] = None
+    stats: ExecutionStats = field(default_factory=ExecutionStats)
+    outputs: Dict[str, Any] = field(default_factory=dict)
+    buffers: Dict[Any, Any] = field(default_factory=dict)
+    optimization_stats: Dict[str, int] = field(default_factory=dict)
+    config_used: Optional[ExecutionConfig] = None
+
+    def __bool__(self) -> bool:
+        return self.success
