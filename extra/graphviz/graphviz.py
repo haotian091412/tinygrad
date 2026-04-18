@@ -7,20 +7,19 @@ import webbrowser
 import socket
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
-from typing import Any, Iterator
+from typing import Any
 from dataclasses import dataclass, field
 
 from tinygrad.tensor import Tensor
-from tinygrad.uop.ops import UOp, Ops, GroupOp
-from tinygrad.dtype import DType
-from tinygrad.helpers import getenv, Context, START_TIME, colored, temp
+from tinygrad.uop.ops import UOp, Ops
+from tinygrad.helpers import colored
 
 @dataclass
 class ComputeGraphNode:
     id: int
     op: str
     dtype: str
-    shape: tuple[int, ...] | None
+    shape: tuple | None
     arg: Any
     srcs: list[int]
     device: str | None
@@ -69,26 +68,6 @@ class ComputeGraph:
             self.edges.append((src_node.id, node_id))
         
         return node
-    
-    def to_dict(self) -> dict[str, Any]:
-        nodes_dict = {}
-        for nid, node in self.nodes.items():
-            nodes_dict[str(nid)] = {
-                'id': str(nid),
-                'op': node.op,
-                'dtype': node.dtype,
-                'shape': node.shape,
-                'arg': _make_json_serializable(node.arg),
-                'srcs': [str(s) for s in node.srcs],
-                'device': node.device,
-                'is_buffer': node.is_buffer,
-                'is_const': node.is_const
-            }
-        
-        return {
-            'nodes': nodes_dict,
-            'edges': [[str(e[0]), str(e[1])] for e in self.edges]
-        }
 
 def _make_json_serializable(obj: Any) -> Any:
     if isinstance(obj, tuple):
@@ -106,54 +85,63 @@ def extract_compute_graph(tensor: Tensor) -> ComputeGraph:
     graph.add_node(tensor.uop)
     return graph
 
-def graph_to_tree(graph: ComputeGraph, root_ids: list[int]) -> dict[str, Any]:
+def graph_to_flat_list(graph: ComputeGraph) -> list[dict]:
     nodes = graph.nodes
     edges = graph.edges
     
+    in_degree: dict[int, int] = {nid: 0 for nid in nodes}
     consumers: dict[int, list[int]] = {}
+    
     for src, dst in edges:
+        if src in in_degree:
+            in_degree[src] = in_degree.get(src, 0)
+        if dst in in_degree:
+            in_degree[dst] = in_degree.get(dst, 0) + 1
         consumers.setdefault(src, []).append(dst)
     
-    providers: dict[int, list[int]] = {}
-    for src, dst in edges:
-        providers.setdefault(dst, []).append(src)
+    topo_order: list[int] = []
+    stack = [nid for nid in nodes if in_degree.get(nid, 0) == 0]
     
-    def build_node(node_id: int, visited: set[int] | None = None) -> dict[str, Any] | None:
-        if visited is None:
-            visited = set()
-        if node_id in visited:
-            return None
-        visited.add(node_id)
-        
-        if node_id not in nodes:
-            return None
-        
-        node = nodes[node_id]
-        children = []
-        for src_id in node.srcs:
-            child = build_node(src_id, visited.copy())
-            if child:
-                children.append(child)
-        
-        return {
-            'id': str(node_id),
+    while stack:
+        nid = stack.pop()
+        topo_order.append(nid)
+        for consumer in consumers.get(nid, []):
+            in_degree[consumer] -= 1
+            if in_degree[consumer] == 0:
+                stack.append(consumer)
+    
+    if len(topo_order) != len(nodes):
+        remaining = set(nodes.keys()) - set(topo_order)
+        topo_order.extend(remaining)
+    
+    depth: dict[int, int] = {}
+    for nid in topo_order:
+        node = nodes[nid]
+        if not node.srcs:
+            depth[nid] = 0
+        else:
+            src_depths = [depth.get(s, 0) for s in node.srcs if s in nodes]
+            depth[nid] = max(src_depths) + 1 if src_depths else 0
+    
+    flat_list = []
+    for nid in reversed(topo_order):
+        if nid not in nodes:
+            continue
+        node = nodes[nid]
+        flat_list.append({
+            'id': str(nid),
             'op': node.op,
             'dtype': node.dtype,
-            'shape': node.shape,
+            'shape': _make_json_serializable(node.shape),
             'arg': _make_json_serializable(node.arg),
+            'srcs': [str(s) for s in node.srcs],
             'device': node.device,
             'is_buffer': node.is_buffer,
             'is_const': node.is_const,
-            'children': children
-        }
+            'depth': depth.get(nid, 0)
+        })
     
-    roots = []
-    for root_id in root_ids:
-        root = build_node(root_id)
-        if root:
-            roots.append(root)
-    
-    return {'roots': roots}
+    return flat_list
 
 _graph_store: dict[str, ComputeGraph] = {}
 _next_graph_id = 0
@@ -171,7 +159,7 @@ def get_graph(graph_id: str) -> ComputeGraph | None:
     with _store_lock:
         return _graph_store.get(graph_id)
 
-def list_graphs() -> list[dict[str, str]]:
+def list_graphs() -> list[dict]:
     with _store_lock:
         return [{'id': gid, 'node_count': len(g.nodes)} for gid, g in _graph_store.items()]
 
@@ -218,21 +206,28 @@ class GraphVizHandler(BaseHTTPRequestHandler):
                 self.send_json({'error': 'Graph not found'}, 404)
                 return
             
-            root_ids = query.get('root', [])
-            if not root_ids:
-                all_srcs = set()
-                for e in graph.edges:
-                    all_srcs.add(e[0])
-                all_dsts = set(e[1] for e in graph.edges)
-                root_ids = [nid for nid in graph.nodes if nid not in all_srcs or nid not in all_dsts]
-                if not root_ids:
-                    root_ids = list(graph.nodes.keys())
-            else:
-                root_ids = [int(r) for r in root_ids]
+            nodes_dict = {}
+            for nid, node in graph.nodes.items():
+                nodes_dict[str(nid)] = {
+                    'id': str(nid),
+                    'op': node.op,
+                    'dtype': node.dtype,
+                    'shape': _make_json_serializable(node.shape),
+                    'arg': _make_json_serializable(node.arg),
+                    'srcs': [str(s) for s in node.srcs],
+                    'device': node.device,
+                    'is_buffer': node.is_buffer,
+                    'is_const': node.is_const
+                }
+            
+            flat_list = graph_to_flat_list(graph)
             
             self.send_json({
-                'graph': graph.to_dict(),
-                'tree': graph_to_tree(graph, root_ids)
+                'graph': {
+                    'nodes': nodes_dict,
+                    'edges': [[str(e[0]), str(e[1])] for e in graph.edges]
+                },
+                'flat_list': flat_list
             })
             return
         
@@ -269,7 +264,7 @@ class GraphVizHandler(BaseHTTPRequestHandler):
                         'id': str(src_id),
                         'op': src_node.op,
                         'dtype': src_node.dtype,
-                        'shape': src_node.shape
+                        'shape': _make_json_serializable(src_node.shape)
                     })
             
             outputs = []
@@ -280,14 +275,14 @@ class GraphVizHandler(BaseHTTPRequestHandler):
                         'id': str(dst),
                         'op': dst_node.op,
                         'dtype': dst_node.dtype,
-                        'shape': dst_node.shape
+                        'shape': _make_json_serializable(dst_node.shape)
                     })
             
             self.send_json({
                 'id': str(nid),
                 'op': node.op,
                 'dtype': node.dtype,
-                'shape': node.shape,
+                'shape': _make_json_serializable(node.shape),
                 'arg': _make_json_serializable(node.arg),
                 'device': node.device,
                 'is_buffer': node.is_buffer,
@@ -356,9 +351,9 @@ INDEX_HTML = """<!DOCTYPE html>
       height: 100%;
     }
     #tree-panel {
-      width: 40%;
+      width: 45%;
       min-width: 300px;
-      max-width: 600px;
+      max-width: 700px;
       height: 100%;
       overflow-y: auto;
       border-right: 1px solid #333;
@@ -374,37 +369,39 @@ INDEX_HTML = """<!DOCTYPE html>
     h1 { font-size: 18px; color: #88f; }
     h2 { font-size: 16px; color: #aaf; border-bottom: 1px solid #333; padding-bottom: 8px; }
     h3 { font-size: 14px; color: #ccc; }
-    .tree-node {
+    .node-item {
       cursor: pointer;
       user-select: none;
-    }
-    .tree-node-content {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 4px 8px;
+      padding: 6px 8px;
       border-radius: 4px;
       transition: background 0.15s;
+      margin: 2px 0;
     }
-    .tree-node-content:hover { background: #2a2a4e; }
-    .tree-node-content.selected { background: #3a3a6e; }
-    .expand-btn {
-      width: 16px;
-      text-align: center;
-      color: #888;
-      font-size: 12px;
+    .node-item:hover { background: #2a2a4e; }
+    .node-item.selected { background: #3a3a6e; }
+    .node-indent {
       flex-shrink: 0;
+      display: flex;
     }
-    .expand-btn.placeholder { visibility: hidden; }
+    .indent-line {
+      width: 16px;
+      border-left: 1px dotted #444;
+      margin-left: 8px;
+    }
     .node-label {
       display: flex;
       gap: 8px;
       align-items: center;
       flex: 1;
+      min-width: 0;
     }
     .node-op {
       font-weight: 600;
       color: #fc6;
+      flex-shrink: 0;
     }
     .node-op.buffer { color: #6cf; }
     .node-op.const { color: #6f6; }
@@ -412,20 +409,27 @@ INDEX_HTML = """<!DOCTYPE html>
       color: #aaa;
       font-family: monospace;
       font-size: 12px;
+      flex-shrink: 0;
     }
     .node-dtype {
       color: #a8a;
       font-size: 12px;
+      flex-shrink: 0;
     }
     .node-id {
       color: #666;
       font-size: 11px;
       font-family: monospace;
+      flex-shrink: 0;
     }
-    .tree-children {
-      margin-left: 24px;
-      border-left: 1px solid #333;
-      padding-left: 4px;
+    .node-arg {
+      color: #888;
+      font-size: 11px;
+      font-family: monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 200px;
     }
     .empty-msg { color: #666; font-style: italic; }
     .detail-section { margin-bottom: 20px; }
@@ -433,6 +437,7 @@ INDEX_HTML = """<!DOCTYPE html>
       display: flex;
       padding: 6px 0;
       border-bottom: 1px solid #2a2a3e;
+      flex-wrap: wrap;
     }
     .detail-label {
       width: 100px;
@@ -443,6 +448,7 @@ INDEX_HTML = """<!DOCTYPE html>
       flex: 1;
       word-break: break-all;
       font-family: monospace;
+      min-width: 200px;
     }
     .io-list {
       display: flex;
@@ -463,6 +469,7 @@ INDEX_HTML = """<!DOCTYPE html>
       gap: 8px;
       align-items: center;
       margin-bottom: 4px;
+      flex-wrap: wrap;
     }
     .io-item-op {
       font-weight: 600;
@@ -484,6 +491,7 @@ INDEX_HTML = """<!DOCTYPE html>
       border-radius: 4px;
       padding: 6px 10px;
       font-size: 14px;
+      max-width: 100%;
     }
     select:focus { outline: none; border-color: #66f; }
     .loading {
@@ -501,6 +509,7 @@ INDEX_HTML = """<!DOCTYPE html>
       border-radius: 4px 4px 0 0;
       cursor: pointer;
       color: #888;
+      font-size: 13px;
     }
     .tab.active {
       background: #2a2a4e;
@@ -511,7 +520,7 @@ INDEX_HTML = """<!DOCTYPE html>
       background: #2a2a4e;
       border: 1px solid #445;
       border-radius: 0 4px 4px 4px;
-      padding: 16px;
+      padding: 12px;
     }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
@@ -519,7 +528,7 @@ INDEX_HTML = """<!DOCTYPE html>
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-height: 300px;
+      max-height: 400px;
       overflow-y: auto;
     }
     .edge-item {
@@ -529,8 +538,33 @@ INDEX_HTML = """<!DOCTYPE html>
       padding: 4px 8px;
       background: #223;
       border-radius: 4px;
+      flex-wrap: wrap;
     }
     .edge-arrow { color: #66f; }
+    .stats {
+      font-size: 12px;
+      color: #888;
+      margin-bottom: 8px;
+    }
+    .search-box {
+      margin-bottom: 12px;
+    }
+    .search-box input {
+      width: 100%;
+      background: #223;
+      color: #eee;
+      border: 1px solid #444;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    .search-box input:focus {
+      outline: none;
+      border-color: #66f;
+    }
+    .highlight {
+      background: #4a4a2e !important;
+    }
   </style>
 </head>
 <body>
@@ -543,11 +577,15 @@ INDEX_HTML = """<!DOCTYPE html>
       </select>
     </div>
     <div class="tabs">
-      <span class="tab active" onclick="switchTab('tree')">Tree View</span>
+      <span class="tab active" onclick="switchTab('flat')">Flat View</span>
       <span class="tab" onclick="switchTab('edges')">Edges</span>
     </div>
-    <div id="tab-tree" class="tab-panel active">
-      <div id="tree-container"><span class="loading">Loading...</span></div>
+    <div id="tab-flat" class="tab-panel active">
+      <div class="search-box">
+        <input type="text" id="search-input" placeholder="Search by op name (e.g., MUL, ADD, BUFFER)..." oninput="filterNodes()">
+      </div>
+      <div class="stats" id="stats-info"></div>
+      <div id="flat-container"><span class="loading">Loading...</span></div>
     </div>
     <div id="tab-edges" class="tab-panel">
       <div id="edges-container"><span class="loading">Loading...</span></div>
@@ -564,8 +602,8 @@ INDEX_HTML = """<!DOCTYPE html>
 <script>
 let currentGraphId = null;
 let currentGraph = null;
+let currentFlatList = [];
 let selectedNodeId = null;
-let expandedNodes = new Set();
 
 async function fetchGraphs() {
   const res = await fetch('/api/graphs');
@@ -588,36 +626,6 @@ function formatShape(shape) {
   return '(' + shape.map(s => s === null ? '?' : s).join(', ') + ')';
 }
 
-function renderNode(node, level) {
-  const hasChildren = node.children && node.children.length > 0;
-  const isExpanded = expandedNodes.has(node.id);
-  
-  let opClass = '';
-  if (node.is_buffer) opClass = 'buffer';
-  else if (node.is_const) opClass = 'const';
-  
-  const html = `
-    <div class="tree-node" data-id="${node.id}">
-      <div class="tree-node-content ${selectedNodeId === node.id ? 'selected' : ''}"
-           onclick="handleNodeClick(event, '${node.id}')">
-        <span class="expand-btn ${hasChildren ? '' : 'placeholder'}">${hasChildren ? (isExpanded ? '▼' : '▶') : ''}</span>
-        <span class="node-label">
-          <span class="node-op ${opClass}">${escapeHtml(node.op)}</span>
-          ${node.shape ? `<span class="node-shape">${escapeHtml(formatShape(node.shape))}</span>` : ''}
-          <span class="node-dtype">${escapeHtml(node.dtype)}</span>
-          <span class="node-id">#${node.id.substring(0, 8)}</span>
-        </span>
-      </div>
-      ${hasChildren && isExpanded ? `
-        <div class="tree-children">
-          ${node.children.map(child => renderNode(child, level + 1)).join('')}
-        </div>
-      ` : ''}
-    </div>
-  `;
-  return html;
-}
-
 function escapeHtml(str) {
   if (str == null) return '';
   return String(str)
@@ -628,24 +636,63 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-function renderTree(graphData) {
-  const container = document.getElementById('tree-container');
+function renderFlatList(flatList, filterText = '') {
+  const container = document.getElementById('flat-container');
+  const statsInfo = document.getElementById('stats-info');
   
-  if (!graphData || !graphData.tree || !graphData.tree.roots || graphData.tree.roots.length === 0) {
+  if (!flatList || flatList.length === 0) {
     container.innerHTML = '<span class="empty-msg">No nodes in graph</span>';
+    statsInfo.textContent = '';
+    return;
+  }
+  
+  const filterLower = filterText.toLowerCase();
+  const filteredList = filterText 
+    ? flatList.filter(item => item.op.toLowerCase().includes(filterLower))
+    : flatList;
+  
+  statsInfo.textContent = `Showing ${filteredList.length} of ${flatList.length} nodes`;
+  
+  if (filteredList.length === 0) {
+    container.innerHTML = '<span class="empty-msg">No matching nodes</span>';
     return;
   }
   
   let html = '';
-  for (const root of graphData.tree.roots) {
-    expandedNodes.add(root.id);
+  for (const item of filteredList) {
+    let opClass = '';
+    if (item.is_buffer) opClass = 'buffer';
+    else if (item.is_const) opClass = 'const';
+    
+    const indent = Math.min(item.depth, 10);
+    const indentHtml = indent > 0 
+      ? '<span class="node-indent">' + '<span class="indent-line"></span>'.repeat(indent) + '</span>'
+      : '';
+    
+    const argStr = item.arg !== null && item.arg !== undefined 
+      ? String(item.arg).substring(0, 50) 
+      : '';
+    
+    const isSelected = selectedNodeId === item.id;
+    const isHighlighted = filterText && item.op.toLowerCase().includes(filterLower);
+    
+    html += `
+      <div class="node-item ${isSelected ? 'selected' : ''} ${isHighlighted ? 'highlight' : ''}" 
+           data-id="${item.id}" 
+           onclick="selectNode('${item.id}')">
+        ${indentHtml}
+        <span class="node-label">
+          <span class="node-op ${opClass}">${escapeHtml(item.op)}</span>
+          ${item.shape ? `<span class="node-shape">${escapeHtml(formatShape(item.shape))}</span>` : ''}
+          <span class="node-dtype">${escapeHtml(item.dtype)}</span>
+          ${argStr ? `<span class="node-arg">${escapeHtml(argStr)}</span>` : ''}
+          <span class="node-id">#${item.id.substring(0, 8)}</span>
+        </span>
+      </div>
+    `;
   }
   
-  for (const root of graphData.tree.roots) {
-    html += renderNode(root, 0);
-  }
-  
-  container.innerHTML = html || '<span class="empty-msg">No nodes in graph</span>';
+  container.innerHTML = html;
 }
 
 function renderEdges(graphData) {
@@ -659,8 +706,15 @@ function renderEdges(graphData) {
   const nodes = graphData.graph.nodes;
   const edges = graphData.graph.edges;
   
-  let html = '<div class="edge-list">';
-  for (const [srcId, dstId] of edges) {
+  let html = `<div class="stats">Total edges: ${edges.length}</div>`;
+  html += '<div class="edge-list">';
+  
+  const displayEdges = edges.slice(0, 500);
+  if (edges.length > 500) {
+    html += `<div class="stats">Showing first 500 of ${edges.length} edges</div>`;
+  }
+  
+  for (const [srcId, dstId] of displayEdges) {
     const src = nodes[srcId];
     const dst = nodes[dstId];
     if (src && dst) {
@@ -683,6 +737,12 @@ function renderEdges(graphData) {
   container.innerHTML = html;
 }
 
+function filterNodes() {
+  const searchInput = document.getElementById('search-input');
+  const filterText = searchInput ? searchInput.value : '';
+  renderFlatList(currentFlatList, filterText);
+}
+
 function switchTab(tabName) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
@@ -691,25 +751,18 @@ function switchTab(tabName) {
   document.getElementById(`tab-${tabName}`).classList.add('active');
 }
 
-async function handleNodeClick(event, nodeId) {
-  const target = event.target;
-  
-  if (target.classList.contains('expand-btn') && !target.classList.contains('placeholder')) {
-    if (expandedNodes.has(nodeId)) {
-      expandedNodes.delete(nodeId);
-    } else {
-      expandedNodes.add(nodeId);
-    }
-    if (currentGraph) renderTree(currentGraph);
-    return;
-  }
-  
-  await selectNode(nodeId);
-}
-
 async function selectNode(nodeId) {
   selectedNodeId = nodeId;
-  if (currentGraph) renderTree(currentGraph);
+  
+  const items = document.querySelectorAll('.node-item');
+  items.forEach(item => {
+    if (item.dataset.id === nodeId) {
+      item.classList.add('selected');
+      item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else {
+      item.classList.remove('selected');
+    }
+  });
   
   const container = document.getElementById('detail-container');
   container.innerHTML = '<span class="loading">Loading...</span>';
@@ -821,23 +874,26 @@ async function loadGraph(graphId) {
   
   currentGraphId = graphId;
   selectedNodeId = null;
-  expandedNodes.clear();
   
-  const treeContainer = document.getElementById('tree-container');
+  const flatContainer = document.getElementById('flat-container');
   const edgesContainer = document.getElementById('edges-container');
   const detailContainer = document.getElementById('detail-container');
+  const searchInput = document.getElementById('search-input');
   
-  treeContainer.innerHTML = '<span class="loading">Loading...</span>';
+  if (searchInput) searchInput.value = '';
+  flatContainer.innerHTML = '<span class="loading">Loading...</span>';
   edgesContainer.innerHTML = '<span class="loading">Loading...</span>';
   detailContainer.innerHTML = '<span class="empty-msg">Click a node to see its details</span>';
   
   try {
     currentGraph = await fetchGraph(graphId);
-    renderTree(currentGraph);
+    currentFlatList = currentGraph.flat_list || [];
+    renderFlatList(currentFlatList);
     renderEdges(currentGraph);
   } catch (err) {
-    treeContainer.innerHTML = `<span class="error">Error: ${escapeHtml(err.message)}</span>`;
+    flatContainer.innerHTML = `<span class="error">Error: ${escapeHtml(err.message)}</span>`;
     edgesContainer.innerHTML = `<span class="error">Error: ${escapeHtml(err.message)}</span>`;
+    console.error(err);
   }
 }
 
