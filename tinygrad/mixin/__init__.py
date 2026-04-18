@@ -4,16 +4,30 @@ from tinygrad.mixin.elementwise import ElementwiseMixin
 from tinygrad.mixin.movement import MovementMixin
 from tinygrad.mixin.reduce import ReduceMixin
 from tinygrad.uop import Ops
-from tinygrad.uop.ops import _broadcast_shape, resolve, smax, smin, identity_element
+from tinygrad.core.types import identity_element
 from tinygrad.dtype import DTypeLike, dtypes, least_upper_dtype, sum_acc_dtype, to_dtype
 from tinygrad.helpers import argfix, flatten, prod, round_up
 
 ReductionStr = Literal["mean", "sum", "none"]
 
+_uop_helpers: dict[str, Any] = {}
+
+def _get_uop_helpers() -> tuple[Any, Any, Any, Any]:
+    global _uop_helpers
+    if not _uop_helpers:
+        from tinygrad.uop.ops import _broadcast_shape, resolve, smax, smin
+        _uop_helpers = {
+            '_broadcast_shape': _broadcast_shape,
+            'resolve': resolve,
+            'smax': smax,
+            'smin': smin
+        }
+    return _uop_helpers['_broadcast_shape'], _uop_helpers['resolve'], _uop_helpers['smax'], _uop_helpers['smin']
+
 
 class OpMixin(ElementwiseMixin, ReduceMixin):
   def _pad_constant(self, pX, value:float) -> Self:
-    # shrink first for negative pads, then pad with only non-negative values
+    _, resolve, smax, smin = _get_uop_helpers()
     pX = tuple((0, 0) if p is None else p for p in pX)
     has_neg = not all(resolve(p >= 0) for p in flatten(pX))
     X = self.shrink(tuple((-smin(pB,0),smin(pA+s,s)) for (pB,pA),s in zip(pX, self.shape))) if has_neg else self
@@ -22,6 +36,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     return MovementMixin.pad(X, pads) + MovementMixin.pad(X.ones_like(), pads).cast(dtypes.bool).where(0, value)
 
   def _broadcasted(self, y, reverse=False) -> tuple[Self, Self]:
+    _broadcast_shape, _, _, _ = _get_uop_helpers()
     if not isinstance(y, type(self)): y = self.ufix(y)
     x, y = (self, y) if not reverse else (y, self)
     try:
@@ -120,6 +135,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     print(t.mean(axis=1).numpy())
     ```
     """
+    _, resolve, _, _ = _get_uop_helpers()
     output_dtype = self.dtype if dtypes.is_float(self.dtype) else dtypes.float32
     numerator = self.cast(sum_acc_dtype(self.dtype)).sum(axis=axis, keepdim=keepdim)
     denominator = prod([si for si, so in zip(self.shape, self.sum(axis=axis, keepdim=True).shape) if resolve(si != so)])
@@ -147,6 +163,7 @@ class OpMixin(ElementwiseMixin, ReduceMixin):
     print(t.var(axis=1).numpy())
     ```
     """
+    _, resolve, _, _ = _get_uop_helpers()
     squares = (self - self.mean(axis=axis, keepdim=True)).square()
     n = prod([si for si, so in zip(self.shape, squares.sum(axis=axis, keepdim=True).shape) if resolve(si != so)])
     reduced = squares.sum(axis=axis, keepdim=keepdim)
