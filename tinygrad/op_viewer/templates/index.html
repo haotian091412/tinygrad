@@ -738,12 +738,13 @@
                             <input 
                                 type="text" 
                                 id="search-input"
+                                name="search"
                                 placeholder="Search operators..."
                                 hx-get="/partials/operator-table"
                                 hx-trigger="input changed delay:300ms"
                                 hx-target="#operator-table"
                                 hx-indicator="#loading"
-                                hx-include="#filters-form"
+                                hx-include="#search-input, #filters-form"
                             >
                         </div>
                     </div>
