@@ -671,6 +671,23 @@
           </div>
         </div>
         
+        <div x-show="batchResults && (batchStats?.tinygrad_fail > 0 || batchStats?.numpy_fail > 0)" class="charts-grid">
+          <div class="chart-container">
+            <h3>tinygrad 异常类型统计</h3>
+            <canvas id="tinygradErrorChart" width="400" height="250"></canvas>
+            <div x-show="!hasTinygradErrors" style="text-align: center; color: #6366f1; margin-top: 10px;">
+              无异常，所有测试通过 ✓
+            </div>
+          </div>
+          <div class="chart-container">
+            <h3>NumPy 异常类型统计</h3>
+            <canvas id="numpyErrorChart" width="400" height="250"></canvas>
+            <div x-show="!hasNumpyErrors" style="text-align: center; color: #6366f1; margin-top: 10px;">
+              无异常，所有测试通过 ✓
+            </div>
+          </div>
+        </div>
+        
         <div x-show="batchResults" style="margin-top: 20px;">
           <h3 style="margin-bottom: 15px; color: var(--dark);">详细结果</h3>
           <template x-for="result in batchResults?.results" :key="result.test_case.id">
@@ -925,6 +942,18 @@
         batchStats: null,
         successChart: null,
         categoryChart: null,
+        tinygradErrorChart: null,
+        numpyErrorChart: null,
+        
+        get hasTinygradErrors() {
+          if (!this.batchStats?.error_types?.tinygrad) return false;
+          return Object.keys(this.batchStats.error_types.tinygrad).length > 0;
+        },
+        
+        get hasNumpyErrors() {
+          if (!this.batchStats?.error_types?.numpy) return false;
+          return Object.keys(this.batchStats.error_types.numpy).length > 0;
+        },
         
         async init() {
           await this.loadTestCases();
@@ -1053,6 +1082,8 @@
         renderCharts() {
           if (this.successChart) this.successChart.destroy();
           if (this.categoryChart) this.categoryChart.destroy();
+          if (this.tinygradErrorChart) this.tinygradErrorChart.destroy();
+          if (this.numpyErrorChart) this.numpyErrorChart.destroy();
           
           const successCtx = document.getElementById('successChart');
           if (successCtx && this.batchStats) {
@@ -1120,6 +1151,92 @@
                 plugins: {
                   legend: {
                     position: 'bottom'
+                  }
+                }
+              }
+            });
+          }
+          
+          const tinygradErrorCtx = document.getElementById('tinygradErrorChart');
+          if (tinygradErrorCtx && this.hasTinygradErrors) {
+            const errorTypes = Object.keys(this.batchStats.error_types.tinygrad);
+            const errorCounts = errorTypes.map(e => this.batchStats.error_types.tinygrad[e]);
+            
+            const colors = [
+              '#ef4444', '#f97316', '#eab308', '#84cc16', 
+              '#06b6d4', '#8b5cf6', '#ec4899', '#64748b'
+            ];
+            
+            this.tinygradErrorChart = new Chart(tinygradErrorCtx, {
+              type: 'pie',
+              data: {
+                labels: errorTypes,
+                datasets: [{
+                  data: errorCounts,
+                  backgroundColor: colors.slice(0, errorTypes.length),
+                  borderWidth: 2,
+                  borderColor: '#ffffff'
+                }]
+              },
+              options: {
+                responsive: true,
+                plugins: {
+                  legend: {
+                    position: 'bottom'
+                  },
+                  tooltip: {
+                    callbacks: {
+                      label: function(context) {
+                        const label = context.label || '';
+                        const value = context.parsed || 0;
+                        const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                        const percentage = Math.round((value / total) * 100);
+                        return `${label}: ${value} 个 (${percentage}%)`;
+                      }
+                    }
+                  }
+                }
+              }
+            });
+          }
+          
+          const numpyErrorCtx = document.getElementById('numpyErrorChart');
+          if (numpyErrorCtx && this.hasNumpyErrors) {
+            const errorTypes = Object.keys(this.batchStats.error_types.numpy);
+            const errorCounts = errorTypes.map(e => this.batchStats.error_types.numpy[e]);
+            
+            const colors = [
+              '#ef4444', '#f97316', '#eab308', '#84cc16', 
+              '#06b6d4', '#8b5cf6', '#ec4899', '#64748b'
+            ];
+            
+            this.numpyErrorChart = new Chart(numpyErrorCtx, {
+              type: 'pie',
+              data: {
+                labels: errorTypes,
+                datasets: [{
+                  data: errorCounts,
+                  backgroundColor: colors.slice(0, errorTypes.length),
+                  borderWidth: 2,
+                  borderColor: '#ffffff'
+                }]
+              },
+              options: {
+                responsive: true,
+                plugins: {
+                  legend: {
+                    position: 'bottom'
+                  },
+                  tooltip: {
+                    callbacks: {
+                      label: function(context) {
+                        const label = context.label || '';
+                        const value = context.parsed || 0;
+                        const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                        const percentage = Math.round((value / total) * 100);
+                        return `${label}: ${value} 个 (${percentage}%)`;
+                      }
+                    }
                   }
                 }
               }
