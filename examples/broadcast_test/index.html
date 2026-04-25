@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>广播机制测试平台 - tinygrad vs NumPy</title>
+  
+  <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/focus@3.x.x/dist/cdn.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    :root {
+      --primary: #6366f1;
+      --primary-dark: #4f46e5;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --info: #3b82f6;
+      --dark: #1f2937;
+      --light: #f9fafb;
+      --gray: #6b7280;
+      --border: #e5e7eb;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    
+    .header {
+      text-align: center;
+      color: white;
+      margin-bottom: 30px;
+    }
+    
+    .header h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    }
+    
+    .header p {
+      font-size: 1.1rem;
+      opacity: 0.9;
+    }
+    
+    .card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      padding-bottom: 15px;
+      border-bottom: 2px solid var(--border);
+    }
+    
+    .card-header h2 {
+      font-size: 1.3rem;
+      color: var(--dark);
+      font-weight: 600;
+    }
+    
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    
+    .tab {
+      padding: 10px 20px;
+      background: #f3f4f6;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--gray);
+      transition: all 0.3s ease;
+    }
+    
+    .tab:hover {
+      background: #e5e7eb;
+    }
+    
+    .tab.active {
+      background: var(--primary);
+      color: white;
+    }
+    
+    .form-group {
+      margin-bottom: 15px;
+    }
+    
+    .form-group label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 500;
+      color: var(--dark);
+    }
+    
+    .form-group input,
+    .form-group select {
+      width: 100%;
+      padding: 12px 16px;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      font-size: 1rem;
+      transition: border-color 0.3s ease;
+    }
+    
+    .form-group input:focus,
+    .form-group select:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    
+    .btn {
+      padding: 12px 24px;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+    }
+    
+    .btn-primary:hover {
+      background: var(--primary-dark);
+      transform: translateY(-1px);
+    }
+    
+    .btn-success {
+      background: var(--success);
+      color: white;
+    }
+    
+    .btn-success:hover {
+      background: #059669;
+    }
+    
+    .btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+    
+    .btn-group {
+      display: flex;
+      gap: 10px;
+    }
+    
+    .result-card {
+      background: #f9fafb;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 15px;
+      border-left: 4px solid var(--primary);
+      transition: all 0.3s ease;
+    }
+    
+    .result-card.success {
+      border-left-color: var(--success);
+    }
+    
+    .result-card.error {
+      border-left-color: var(--danger);
+    }
+    
+    .result-card.inconsistent {
+      border-left-color: var(--warning);
+      background: #fffbeb;
+    }
+    
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+    }
+    
+    .result-title {
+      font-weight: 600;
+      color: var(--dark);
+    }
+    
+    .result-badge {
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    
+    .badge-success {
+      background: #d1fae5;
+      color: #065f46;
+    }
+    
+    .badge-error {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    
+    .badge-warning {
+      background: #fef3c7;
+      color: #92400e;
+    }
+    
+    .badge-info {
+      background: #dbeafe;
+      color: #1e40af;
+    }
+    
+    .shape-display {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 15px;
+    }
+    
+    .shape-box {
+      background: white;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 15px 20px;
+      text-align: center;
+    }
+    
+    .shape-label {
+      font-size: 0.8rem;
+      color: var(--gray);
+      margin-bottom: 5px;
+    }
+    
+    .shape-value {
+      font-family: 'Monaco', 'Menlo', monospace;
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: var(--dark);
+    }
+    
+    .shape-arrow {
+      font-size: 1.5rem;
+      color: var(--gray);
+    }
+    
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 15px;
+    }
+    
+    .comparison-box {
+      background: white;
+      border-radius: 8px;
+      padding: 15px;
+      border: 2px solid var(--border);
+    }
+    
+    .comparison-box h4 {
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    .comparison-box.tinygrad {
+      border-color: var(--primary);
+    }
+    
+    .comparison-box.numpy {
+      border-color: var(--info);
+    }
+    
+    .comparison-box h4.tinygrad-title {
+      color: var(--primary);
+    }
+    
+    .comparison-box h4.numpy-title {
+      color: var(--info);
+    }
+    
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 0.9rem;
+    }
+    
+    .detail-row:last-child {
+      margin-bottom: 0;
+    }
+    
+    .detail-label {
+      color: var(--gray);
+    }
+    
+    .detail-value {
+      font-weight: 500;
+      font-family: monospace;
+    }
+    
+    .error-display {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+    
+    .error-display h5 {
+      color: #991b1b;
+      margin-bottom: 8px;
+    }
+    
+    .error-display pre {
+      font-size: 0.8rem;
+      color: #dc2626;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    
+    .test-case-list {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    
+    .test-case-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 16px;
+      background: #f9fafb;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      border: 2px solid transparent;
+    }
+    
+    .test-case-item:hover {
+      background: #f3f4f6;
+    }
+    
+    .test-case-item.selected {
+      border-color: var(--primary);
+      background: #eff6ff;
+    }
+    
+    .test-case-info h4 {
+      font-size: 0.95rem;
+      color: var(--dark);
+      margin-bottom: 3px;
+    }
+    
+    .test-case-info p {
+      font-size: 0.85rem;
+      color: var(--gray);
+    }
+    
+    .test-case-badge {
+      font-size: 0.75rem;
+      padding: 3px 10px;
+      border-radius: 12px;
+      font-weight: 500;
+    }
+    
+    .category-scalar { background: #dbeafe; color: #1e40af; }
+    .category-basic { background: #d1fae5; color: #065f46; }
+    .category-singleton { background: #fef3c7; color: #92400e; }
+    .category-edge { background: #e0e7ff; color: #3730a3; }
+    .category-invalid { background: #fee2e2; color: #991b1b; }
+    .category-complex { background: #fce7f3; color: #9d174d; }
+    
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    
+    .chart-container {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    }
+    
+    .chart-container h3 {
+      font-size: 1rem;
+      color: var(--dark);
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 15px;
+      margin-bottom: 20px;
+    }
+    
+    .stat-card {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    }
+    
+    .stat-value {
+      font-size: 2rem;
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+    
+    .stat-value.success { color: var(--success); }
+    .stat-value.error { color: var(--danger); }
+    .stat-value.consistent { color: var(--primary); }
+    .stat-value.total { color: var(--dark); }
+    
+    .stat-label {
+      font-size: 0.9rem;
+      color: var(--gray);
+    }
+    
+    .loading {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 40px;
+    }
+    
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid #f3f4f6;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    
+    .filter-bar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 15px;
+      flex-wrap: wrap;
+    }
+    
+    .filter-btn {
+      padding: 6px 14px;
+      border: 2px solid var(--border);
+      background: white;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+    
+    .filter-btn:hover {
+      border-color: var(--primary);
+    }
+    
+    .filter-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+    }
+    
+    .consistency-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      margin-right: 8px;
+    }
+    
+    .consistency-icon.match {
+      background: #d1fae5;
+      color: #065f46;
+    }
+    
+    .consistency-icon.mismatch {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    
+    @media (max-width: 1200px) {
+      .charts-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+    
+    @media (max-width: 768px) {
+      .form-row {
+        grid-template-columns: 1fr;
+      }
+      
+      .comparison-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .header h1 {
+        font-size: 1.8rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" x-data="broadcastTestApp()" x-init="init()">
+    <div class="header">
+      <h1>广播机制测试平台</h1>
+      <p>tinygrad vs NumPy 广播行为一致性测试</p>
+    </div>
+    
+    <div class="card">
+      <div class="card-header">
+        <h2>测试模式</h2>
+      </div>
+      
+      <div class="tabs">
+        <button class="tab" :class="{ active: activeTab === 'custom' }" @click="activeTab = 'custom'">自定义测试</button>
+        <button class="tab" :class="{ active: activeTab === 'preset' }" @click="activeTab = 'preset'">预定义测试用例</button>
+        <button class="tab" :class="{ active: activeTab === 'batch' }" @click="activeTab = 'batch'; loadAllTests()">批量测试</button>
+      </div>
+      
+      <div x-show="activeTab === 'custom'">
+        <div class="form-row">
+          <div class="form-group">
+            <label>张量 A Shape (如: [2,3,4])</label>
+            <input type="text" x-model="customShapeA" placeholder="例如: [2, 3, 4]">
+          </div>
+          <div class="form-group">
+            <label>张量 B Shape (如: [4])</label>
+            <input type="text" x-model="customShapeB" placeholder="例如: [3, 1]">
+          </div>
+        </div>
+        
+        <div class="form-row">
+          <div class="form-group">
+            <label>操作类型</label>
+            <select x-model="customOperation">
+              <option value="add">加法 (+)</option>
+              <option value="sub">减法 (-)</option>
+              <option value="mul">乘法 (*)</option>
+              <option value="div">除法 (/)</option>
+            </select>
+          </div>
+          <div class="form-group" style="display: flex; align-items: flex-end;">
+            <button class="btn btn-primary" @click="runCustomTest()" :disabled="loading">
+              <span x-show="!loading">运行测试</span>
+              <span x-show="loading">测试中...</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      
+      <div x-show="activeTab === 'preset'">
+        <div class="filter-bar">
+          <button class="filter-btn" :class="{ active: categoryFilter === 'all' }" @click="categoryFilter = 'all'">全部</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'scalar' }" @click="categoryFilter = 'scalar'">标量广播</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'basic' }" @click="categoryFilter = 'basic'">基本广播</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'singleton' }" @click="categoryFilter = 'singleton'">单例维</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'edge' }" @click="categoryFilter = 'edge'">边界 case</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'invalid' }" @click="categoryFilter = 'invalid'">非法 shape</button>
+          <button class="filter-btn" :class="{ active: categoryFilter === 'complex' }" @click="categoryFilter = 'complex'">复杂广播</button>
+        </div>
+        
+        <div class="test-case-list">
+          <template x-for="testCase in filteredTestCases" :key="testCase.id">
+            <div class="test-case-item" 
+                 :class="{ selected: selectedTestCase?.id === testCase.id }"
+                 @click="selectTestCase(testCase)">
+              <div class="test-case-info">
+                <h4 x-text="testCase.name"></h4>
+                <p x-text="testCase.description"></p>
+              </div>
+              <span class="test-case-badge" :class="'category-' + testCase.category" x-text="getCategoryLabel(testCase.category)"></span>
+            </div>
+          </template>
+        </div>
+        
+        <div style="margin-top: 15px; display: flex; gap: 10px;">
+          <button class="btn btn-primary" @click="runSelectedTest()" :disabled="!selectedTestCase || loading">
+            运行选中测试
+          </button>
+        </div>
+      </div>
+      
+      <div x-show="activeTab === 'batch'">
+        <div style="margin-bottom: 15px;">
+          <button class="btn btn-success" @click="loadAllTests()" :disabled="loading">
+            <span x-show="!loading">运行所有测试</span>
+            <span x-show="loading">测试中...</span>
+          </button>
+        </div>
+        
+        <div x-show="batchResults" class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-value total" x-text="batchStats?.total || 0"></div>
+            <div class="stat-label">总测试数</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value success" x-text="batchStats?.tinygrad_success || 0"></div>
+            <div class="stat-label">tinygrad 成功</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value error" x-text="batchStats?.tinygrad_fail || 0"></div>
+            <div class="stat-label">tinygrad 失败</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value consistent" x-text="batchStats?.consistent || 0"></div>
+            <div class="stat-label">与 NumPy 一致</div>
+          </div>
+        </div>
+        
+        <div x-show="batchResults" class="charts-grid">
+          <div class="chart-container">
+            <h3>成功/失败分布</h3>
+            <canvas id="successChart" width="400" height="250"></canvas>
+          </div>
+          <div class="chart-container">
+            <h3>分类成功率</h3>
+            <canvas id="categoryChart" width="400" height="250"></canvas>
+          </div>
+        </div>
+        
+        <div x-show="batchResults" style="margin-top: 20px;">
+          <h3 style="margin-bottom: 15px; color: var(--dark);">详细结果</h3>
+          <template x-for="result in batchResults?.results" :key="result.test_case.id">
+            <div class="result-card" 
+                 :class="{
+                   success: result.consistent && result.tinygrad.success,
+                   error: !result.tinygrad.success,
+                   inconsistent: !result.consistent
+                 }">
+              <div class="result-header">
+                <div class="result-title">
+                  <span class="consistency-icon" 
+                        :class="result.consistent ? 'match' : 'mismatch'"
+                        x-text="result.consistent ? '✓' : '✗'">
+                  </span>
+                  <span x-text="result.test_case.name"></span>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                  <span class="result-badge" 
+                        :class="result.tinygrad.success ? 'badge-success' : 'badge-error'"
+                        x-text="result.tinygrad.success ? 'tinygrad 成功' : 'tinygrad 失败'">
+                  </span>
+                  <span class="result-badge" 
+                        :class="result.consistent ? 'badge-success' : 'badge-warning'"
+                        x-text="result.consistent ? '行为一致' : '行为不一致'">
+                  </span>
+                </div>
+              </div>
+              
+              <div class="shape-display">
+                <div class="shape-box">
+                  <div class="shape-label">张量 A</div>
+                  <div class="shape-value" x-text="JSON.stringify(result.shape_a)"></div>
+                </div>
+                <span class="shape-arrow">+</span>
+                <div class="shape-box">
+                  <div class="shape-label">张量 B</div>
+                  <div class="shape-value" x-text="JSON.stringify(result.shape_b)"></div>
+                </div>
+                <span class="shape-arrow">=</span>
+                <div class="shape-box">
+                  <div class="shape-label">结果 Shape</div>
+                  <div class="shape-value" x-text="result.broadcast_shape ? JSON.stringify(result.broadcast_shape) : 'N/A'"></div>
+                </div>
+              </div>
+              
+              <div class="comparison-grid">
+                <div class="comparison-box tinygrad">
+                  <h4 class="tinygrad-title">tinygrad</h4>
+                  <template x-if="result.tinygrad.success">
+                    <div>
+                      <div class="detail-row">
+                        <span class="detail-label">结果 Shape:</span>
+                        <span class="detail-value" x-text="JSON.stringify(result.tinygrad.result_shape)"></span>
+                      </div>
+                      <div class="detail-row">
+                        <span class="detail-label">Strides:</span>
+                        <span class="detail-value" x-text="JSON.stringify(result.tinygrad.result_strides)"></span>
+                      </div>
+                      <div class="detail-row" x-if="result.tinygrad.sample_values?.length">
+                        <span class="detail-label">样本值:</span>
+                        <span class="detail-value" x-text="result.tinygrad.sample_values.slice(0, 5).join(', ')"></span>
+                      </div>
+                    </div>
+                  </template>
+                  <template x-if="!result.tinygrad.success">
+                    <div class="error-display">
+                      <h5 x-text="result.tinygrad.error_type"></h5>
+                      <pre x-text="result.tinygrad.error"></pre>
+                    </div>
+                  </template>
+                </div>
+                
+                <div class="comparison-box numpy">
+                  <h4 class="numpy-title">NumPy</h4>
+                  <template x-if="result.numpy.success">
+                    <div>
+                      <div class="detail-row">
+                        <span class="detail-label">结果 Shape:</span>
+                        <span class="detail-value" x-text="JSON.stringify(result.numpy.result_shape)"></span>
+                      </div>
+                      <div class="detail-row">
+                        <span class="detail-label">Strides:</span>
+                        <span class="detail-value" x-text="JSON.stringify(result.numpy.result_strides)"></span>
+                      </div>
+                      <div class="detail-row" x-if="result.numpy.sample_values?.length">
+                        <span class="detail-label">样本值:</span>
+                        <span class="detail-value" x-text="result.numpy.sample_values.slice(0, 5).join(', ')"></span>
+                      </div>
+                    </div>
+                  </template>
+                  <template x-if="!result.numpy.success">
+                    <div class="error-display">
+                      <h5 x-text="result.numpy.error_type"></h5>
+                      <pre x-text="result.numpy.error"></pre>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+        
+        <div x-show="loading && !batchResults" class="loading">
+          <div class="spinner"></div>
+        </div>
+      </div>
+    </div>
+    
+    <div x-show="currentResult" class="card">
+      <div class="card-header">
+        <h2>测试结果</h2>
+      </div>
+      
+      <div class="result-card" 
+           :class="{
+             success: currentResult.consistent && currentResult.tinygrad.success,
+             error: !currentResult.tinygrad.success,
+             inconsistent: !currentResult.consistent
+           }">
+        <div class="result-header">
+          <div class="result-title">
+            <span class="consistency-icon" 
+                  :class="currentResult.consistent ? 'match' : 'mismatch'"
+                  x-text="currentResult.consistent ? '✓' : '✗'">
+            </span>
+            <span x-text="currentResult.test_case?.name || '自定义测试'"></span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <span class="result-badge" 
+                  :class="currentResult.tinygrad.success ? 'badge-success' : 'badge-error'"
+                  x-text="currentResult.tinygrad.success ? 'tinygrad 成功' : 'tinygrad 失败'">
+            </span>
+            <span class="result-badge" 
+                  :class="currentResult.numpy.success ? 'badge-success' : 'badge-error'"
+                  x-text="currentResult.numpy.success ? 'NumPy 成功' : 'NumPy 失败'">
+            </span>
+            <span class="result-badge" 
+                  :class="currentResult.consistent ? 'badge-success' : 'badge-warning'"
+                  x-text="currentResult.consistent ? '行为一致' : '行为不一致'">
+            </span>
+          </div>
+        </div>
+        
+        <div class="shape-display">
+          <div class="shape-box">
+            <div class="shape-label">张量 A</div>
+            <div class="shape-value" x-text="JSON.stringify(currentResult.shape_a)"></div>
+          </div>
+          <span class="shape-arrow" x-text="getOpSymbol(currentResult.operation)"></span>
+          <div class="shape-box">
+            <div class="shape-label">张量 B</div>
+            <div class="shape-value" x-text="JSON.stringify(currentResult.shape_b)"></div>
+          </div>
+          <span class="shape-arrow">=</span>
+          <div class="shape-box">
+            <div class="shape-label">广播后 Shape</div>
+            <div class="shape-value" x-text="currentResult.broadcast_shape ? JSON.stringify(currentResult.broadcast_shape) : 'N/A'"></div>
+          </div>
+        </div>
+        
+        <div x-show="currentResult.aligned_shape_a" class="shape-display" style="margin-bottom: 10px;">
+          <div class="shape-box">
+            <div class="shape-label">对齐后 A</div>
+            <div class="shape-value" x-text="JSON.stringify(currentResult.aligned_shape_a)"></div>
+          </div>
+          <span class="shape-arrow">+</span>
+          <div class="shape-box">
+            <div class="shape-label">对齐后 B</div>
+            <div class="shape-value" x-text="JSON.stringify(currentResult.aligned_shape_b)"></div>
+          </div>
+        </div>
+        
+        <div class="comparison-grid">
+          <div class="comparison-box tinygrad">
+            <h4 class="tinygrad-title">tinygrad</h4>
+            <template x-if="currentResult.tinygrad.success">
+              <div>
+                <div class="detail-row">
+                  <span class="detail-label">结果 Shape:</span>
+                  <span class="detail-value" x-text="JSON.stringify(currentResult.tinygrad.result_shape)"></span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Strides:</span>
+                  <span class="detail-value" x-text="JSON.stringify(currentResult.tinygrad.result_strides)"></span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">数据类型:</span>
+                  <span class="detail-value" x-text="currentResult.tinygrad.result_dtype"></span>
+                </div>
+                <div class="detail-row" x-if="currentResult.tinygrad.sample_values?.length">
+                  <span class="detail-label">样本值 (前5个):</span>
+                  <span class="detail-value" x-text="currentResult.tinygrad.sample_values.join(', ')"></span>
+                </div>
+              </div>
+            </template>
+            <template x-if="!currentResult.tinygrad.success">
+              <div class="error-display">
+                <h5 x-text="currentResult.tinygrad.error_type"></h5>
+                <pre x-text="currentResult.tinygrad.error"></pre>
+              </div>
+            </template>
+          </div>
+          
+          <div class="comparison-box numpy">
+            <h4 class="numpy-title">NumPy</h4>
+            <template x-if="currentResult.numpy.success">
+              <div>
+                <div class="detail-row">
+                  <span class="detail-label">结果 Shape:</span>
+                  <span class="detail-value" x-text="JSON.stringify(currentResult.numpy.result_shape)"></span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">Strides:</span>
+                  <span class="detail-value" x-text="JSON.stringify(currentResult.numpy.result_strides)"></span>
+                </div>
+                <div class="detail-row">
+                  <span class="detail-label">数据类型:</span>
+                  <span class="detail-value" x-text="currentResult.numpy.result_dtype"></span>
+                </div>
+                <div class="detail-row" x-if="currentResult.numpy.sample_values?.length">
+                  <span class="detail-label">样本值 (前5个):</span>
+                  <span class="detail-value" x-text="currentResult.numpy.sample_values.join(', ')"></span>
+                </div>
+              </div>
+            </template>
+            <template x-if="!currentResult.numpy.success">
+              <div class="error-display">
+                <h5 x-text="currentResult.numpy.error_type"></h5>
+                <pre x-text="currentResult.numpy.error"></pre>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    function broadcastTestApp() {
+      return {
+        activeTab: 'custom',
+        customShapeA: '[2, 3, 4]',
+        customShapeB: '[4]',
+        customOperation: 'add',
+        loading: false,
+        testCases: [],
+        categoryFilter: 'all',
+        selectedTestCase: null,
+        currentResult: null,
+        batchResults: null,
+        batchStats: null,
+        successChart: null,
+        categoryChart: null,
+        
+        async init() {
+          await this.loadTestCases();
+        },
+        
+        async loadTestCases() {
+          try {
+            const response = await fetch('/test_cases');
+            const data = await response.json();
+            this.testCases = data.test_cases;
+          } catch (error) {
+            console.error('Failed to load test cases:', error);
+          }
+        },
+        
+        get filteredTestCases() {
+          if (this.categoryFilter === 'all') return this.testCases;
+          return this.testCases.filter(tc => tc.category === this.categoryFilter);
+        },
+        
+        getCategoryLabel(category) {
+          const labels = {
+            scalar: '标量',
+            basic: '基本',
+            singleton: '单例',
+            edge: '边界',
+            invalid: '非法',
+            complex: '复杂'
+          };
+          return labels[category] || category;
+        },
+        
+        getOpSymbol(op) {
+          const symbols = {
+            add: '+',
+            sub: '-',
+            mul: '*',
+            div: '/'
+          };
+          return symbols[op] || '+';
+        },
+        
+        selectTestCase(testCase) {
+          this.selectedTestCase = testCase;
+        },
+        
+        parseShape(input) {
+          try {
+            const trimmed = input.trim();
+            if (trimmed === '[]') return [];
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) {
+              return parsed.map(n => parseInt(n));
+            }
+            return [];
+          } catch {
+            return [];
+          }
+        },
+        
+        async runCustomTest() {
+          const shapeA = this.parseShape(this.customShapeA);
+          const shapeB = this.parseShape(this.customShapeB);
+          
+          this.loading = true;
+          try {
+            const response = await fetch('/run_test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shape_a: shapeA,
+                shape_b: shapeB,
+                operation: this.customOperation
+              })
+            });
+            this.currentResult = await response.json();
+          } catch (error) {
+            console.error('Test failed:', error);
+          } finally {
+            this.loading = false;
+          }
+        },
+        
+        async runSelectedTest() {
+          if (!this.selectedTestCase) return;
+          
+          this.loading = true;
+          try {
+            const response = await fetch('/run_test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shape_a: this.selectedTestCase.shape_a,
+                shape_b: this.selectedTestCase.shape_b,
+                operation: this.selectedTestCase.operation
+              })
+            });
+            this.currentResult = await response.json();
+            this.currentResult.test_case = this.selectedTestCase;
+          } catch (error) {
+            console.error('Test failed:', error);
+          } finally {
+            this.loading = false;
+          }
+        },
+        
+        async loadAllTests() {
+          this.loading = true;
+          this.batchResults = null;
+          
+          try {
+            const response = await fetch('/run_all');
+            this.batchResults = await response.json();
+            this.batchStats = this.batchResults.stats;
+            
+            this.$nextTick(() => {
+              this.renderCharts();
+            });
+          } catch (error) {
+            console.error('Batch test failed:', error);
+          } finally {
+            this.loading = false;
+          }
+        },
+        
+        renderCharts() {
+          if (this.successChart) this.successChart.destroy();
+          if (this.categoryChart) this.categoryChart.destroy();
+          
+          const successCtx = document.getElementById('successChart');
+          if (successCtx && this.batchStats) {
+            this.successChart = new Chart(successCtx, {
+              type: 'doughnut',
+              data: {
+                labels: ['tinygrad 成功', 'tinygrad 失败', '行为一致', '行为不一致'],
+                datasets: [{
+                  data: [
+                    this.batchStats.tinygrad_success,
+                    this.batchStats.tinygrad_fail,
+                    this.batchStats.consistent,
+                    this.batchStats.inconsistent
+                  ],
+                  backgroundColor: ['#10b981', '#ef4444', '#6366f1', '#f59e0b'],
+                  borderWidth: 0
+                }]
+              },
+              options: {
+                responsive: true,
+                plugins: {
+                  legend: {
+                    position: 'bottom'
+                  }
+                }
+              }
+            });
+          }
+          
+          const categoryCtx = document.getElementById('categoryChart');
+          if (categoryCtx && this.batchStats.categories) {
+            const categories = Object.keys(this.batchStats.categories);
+            const successData = categories.map(c => this.batchStats.categories[c].success);
+            const failData = categories.map(c => this.batchStats.categories[c].fail);
+            const categoryLabels = categories.map(c => this.getCategoryLabel(c));
+            
+            this.categoryChart = new Chart(categoryCtx, {
+              type: 'bar',
+              data: {
+                labels: categoryLabels,
+                datasets: [
+                  {
+                    label: '成功',
+                    data: successData,
+                    backgroundColor: '#10b981'
+                  },
+                  {
+                    label: '失败',
+                    data: failData,
+                    backgroundColor: '#ef4444'
+                  }
+                ]
+              },
+              options: {
+                responsive: true,
+                scales: {
+                  x: {
+                    stacked: true
+                  },
+                  y: {
+                    stacked: true,
+                    beginAtZero: true
+                  }
+                },
+                plugins: {
+                  legend: {
+                    position: 'bottom'
+                  }
+                }
+              }
+            });
+          }
+        }
+      };
+    }
+  </script>
+</body>
+</html>
