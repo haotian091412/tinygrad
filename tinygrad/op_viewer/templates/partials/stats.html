@@ -1,0 +1,42 @@
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="value">{{ stats.total }}</div>
+        <div class="label">Total Operators</div>
+    </div>
+    <div class="stat-card">
+        <div class="value">{{ stats.differentiable }}</div>
+        <div class="label">Differentiable</div>
+    </div>
+    <div class="stat-card">
+        <div class="value">{{ stats.has_gradient_rule }}</div>
+        <div class="label">With Gradient Rules</div>
+    </div>
+</div>
+
+<div style="padding: 20px;">
+    <h3 style="margin-bottom: 16px; color: var(--text-secondary); font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.5px;">Operators by Type</h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+        {% for type_name, count in stats.by_type.items() | sort(attribute=1, reverse=true) %}
+        <div style="background: var(--bg-tertiary); border: 1px solid var(--card-border); border-radius: 8px; padding: 16px; display: flex; justify-content: space-between; align-items: center;">
+            <span style="display: flex; align-items: center; gap: 8px;">
+                <span class="op-type {{ type_name }}">{{ type_name }}</span>
+            </span>
+            <span style="font-weight: 600; color: var(--accent-secondary);">{{ count }}</span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<div style="padding: 0 20px 20px;">
+    <h3 style="margin-bottom: 16px; color: var(--text-secondary); font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.5px;">Operators by Category</h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+        {% for category, count in stats.by_category.items() | sort(attribute=1, reverse=true) %}
+        <div style="background: var(--bg-tertiary); border: 1px solid var(--card-border); border-radius: 8px; padding: 16px; display: flex; justify-content: space-between; align-items: center;">
+            <span style="display: flex; align-items: center; gap: 8px;">
+                <span class="category-tag">{{ category }}</span>
+            </span>
+            <span style="font-weight: 600; color: var(--accent-secondary);">{{ count }}</span>
+        </div>
+        {% endfor %}
+    </div>
+</div>

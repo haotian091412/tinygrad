@@ -1,0 +1,148 @@
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th 
+                    hx-get="/partials/operator-table"
+                    hx-trigger="click"
+                    hx-target="#operator-table"
+                    hx-include="#search-input, #filters-form"
+                    hx-vals='{"sort_by": "id", "sort_order": "{{ "desc" if sort_by == "id" and sort_order == "asc" else "asc" }}"}'
+                    class="{% if sort_by == 'id' %}sorted{% endif %}"
+                >
+                    ID
+                    <span class="sort-indicator">{% if sort_by == 'id' %}{{ "▼" if sort_order == "desc" else "▲" }}{% else %}↕{% endif %}</span>
+                </th>
+                <th 
+                    hx-get="/partials/operator-table"
+                    hx-trigger="click"
+                    hx-target="#operator-table"
+                    hx-include="#search-input, #filters-form"
+                    hx-vals='{"sort_by": "name", "sort_order": "{{ "desc" if sort_by == "name" and sort_order == "asc" else "asc" }}"}'
+                    class="{% if sort_by == 'name' %}sorted{% endif %}"
+                >
+                    Name
+                    <span class="sort-indicator">{% if sort_by == 'name' %}{{ "▼" if sort_order == "desc" else "▲" }}{% else %}↕{% endif %}</span>
+                </th>
+                <th 
+                    hx-get="/partials/operator-table"
+                    hx-trigger="click"
+                    hx-target="#operator-table"
+                    hx-include="#search-input, #filters-form"
+                    hx-vals='{"sort_by": "category", "sort_order": "{{ "desc" if sort_by == "category" and sort_order == "asc" else "asc" }}"}'
+                    class="{% if sort_by == 'category' %}sorted{% endif %}"
+                >
+                    Category
+                    <span class="sort-indicator">{% if sort_by == 'category' %}{{ "▼" if sort_order == "desc" else "▲" }}{% else %}↕{% endif %}</span>
+                </th>
+                <th 
+                    hx-get="/partials/operator-table"
+                    hx-trigger="click"
+                    hx-target="#operator-table"
+                    hx-include="#search-input, #filters-form"
+                    hx-vals='{"sort_by": "type", "sort_order": "{{ "desc" if sort_by == "type" and sort_order == "asc" else "asc" }}"}'
+                    class="{% if sort_by == 'type' %}sorted{% endif %}"
+                >
+                    Type
+                    <span class="sort-indicator">{% if sort_by == 'type' %}{{ "▼" if sort_order == "desc" else "▲" }}{% else %}↕{% endif %}</span>
+                </th>
+                <th>Diff</th>
+                <th>Grad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for op in operators %}
+            <tr data-op-id="{{ op.id }}">
+                <td>#{{ op.id }}</td>
+                <td><span class="op-name">{{ op.name }}</span></td>
+                <td><span class="category-tag">{{ op.category }}</span></td>
+                <td><span class="op-type {{ op.op_type.value }}">{{ op.op_type.value }}</span></td>
+                <td><span class="badge {{ 'true' if op.is_differentiable else 'false' }}">✓</span></td>
+                <td><span class="badge {{ 'true' if op.has_gradient_rule else 'false' }}">✓</span></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if total == 0 %}
+<div class="empty-state">
+    <div class="icon">🔍</div>
+    <h3>No Operators Found</h3>
+    <p>Try adjusting your search or filter criteria</p>
+</div>
+{% endif %}
+
+<div class="pagination">
+    <div class="pagination-info">
+        Showing {{ ((page - 1) * per_page) + 1 }} - {{ page * per_page if page * per_page < total else total }} of {{ total }} operators
+    </div>
+    <div class="pagination-controls">
+        <button 
+            class="page-btn"
+            hx-get="/partials/operator-table"
+            hx-trigger="click"
+            hx-target="#operator-table"
+            hx-include="#search-input, #filters-form"
+            hx-vals='{"page": 1, "sort_by": "{{ sort_by }}", "sort_order": "{{ sort_order }}"}'
+            {% if page == 1 %}disabled{% endif %}
+        >
+            ««
+        </button>
+        <button 
+            class="page-btn"
+            hx-get="/partials/operator-table"
+            hx-trigger="click"
+            hx-target="#operator-table"
+            hx-include="#search-input, #filters-form"
+            hx-vals='{"page": {{ page - 1 }}, "sort_by": "{{ sort_by }}", "sort_order": "{{ sort_order }}"}'
+            {% if page == 1 %}disabled{% endif %}
+        >
+            ‹
+        </button>
+        
+        {% if start_page > 1 %}
+        <button class="page-btn" disabled>...</button>
+        {% endif %}
+        
+        {% for p in page_range %}
+        <button 
+            class="page-btn {% if p == page %}active{% endif %}"
+            hx-get="/partials/operator-table"
+            hx-trigger="click"
+            hx-target="#operator-table"
+            hx-include="#search-input, #filters-form"
+            hx-vals='{"page": {{ p }}, "sort_by": "{{ sort_by }}", "sort_order": "{{ sort_order }}"}'
+        >
+            {{ p }}
+        </button>
+        {% endfor %}
+        
+        {% if end_page < total_pages %}
+        <button class="page-btn" disabled>...</button>
+        {% endif %}
+        
+        <button 
+            class="page-btn"
+            hx-get="/partials/operator-table"
+            hx-trigger="click"
+            hx-target="#operator-table"
+            hx-include="#search-input, #filters-form"
+            hx-vals='{"page": {{ page + 1 }}, "sort_by": "{{ sort_by }}", "sort_order": "{{ sort_order }}"}'
+            {% if page == total_pages %}disabled{% endif %}
+        >
+            ›
+        </button>
+        <button 
+            class="page-btn"
+            hx-get="/partials/operator-table"
+            hx-trigger="click"
+            hx-target="#operator-table"
+            hx-include="#search-input, #filters-form"
+            hx-vals='{"page": {{ total_pages }}, "sort_by": "{{ sort_by }}", "sort_order": "{{ sort_order }}"}'
+            {% if page == total_pages %}disabled{% endif %}
+        >
+            »»
+        </button>
+    </div>
+</div>
