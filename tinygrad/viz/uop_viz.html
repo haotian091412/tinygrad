@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>UOp Graph Visualizer</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      color: #f0f0f5;
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+      background-color: #08090e;
+    }
+    .main-container {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      padding: 12px 20px;
+      background-color: #0f1018;
+      border-bottom: 1px solid #4a4b56;
+      gap: 16px;
+    }
+    .header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #7DF4FF;
+    }
+    .content {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+    .sidebar {
+      width: 320px;
+      background-color: #0f1018;
+      border-right: 1px solid #4a4b56;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .sidebar-section {
+      padding: 12px 16px;
+      border-bottom: 1px solid #2a2b36;
+    }
+    .sidebar-section h3 {
+      font-size: 12px;
+      font-weight: 600;
+      color: #888;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+    .graph-selector {
+      width: 100%;
+      padding: 8px 12px;
+      background-color: #1a1b26;
+      border: 1px solid #4a4b56;
+      border-radius: 4px;
+      color: #f0f0f5;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .graph-selector:focus {
+      outline: none;
+      border-color: #7DF4FF;
+    }
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .filter-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      background-color: #1a1b26;
+      border: 1px solid #4a4b56;
+      border-radius: 12px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .filter-tag:hover {
+      border-color: #7DF4FF;
+    }
+    .filter-tag.active {
+      background-color: #7DF4FF;
+      color: #08090e;
+      border-color: #7DF4FF;
+    }
+    .depth-filter {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .depth-filter input {
+      width: 60px;
+      padding: 4px 8px;
+      background-color: #1a1b26;
+      border: 1px solid #4a4b56;
+      border-radius: 4px;
+      color: #f0f0f5;
+      font-size: 12px;
+      text-align: center;
+    }
+    .depth-filter input:focus {
+      outline: none;
+      border-color: #7DF4FF;
+    }
+    .depth-filter span {
+      color: #888;
+    }
+    .node-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+    .node-item {
+      padding: 8px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: background-color 0.15s;
+    }
+    .node-item:hover {
+      background-color: #1a1b26;
+    }
+    .node-item.selected {
+      background-color: #1a2a3a;
+      border-left: 3px solid #7DF4FF;
+    }
+    .node-color {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .node-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .node-op {
+      font-weight: 500;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .node-meta {
+      font-size: 11px;
+      color: #888;
+      margin-top: 2px;
+    }
+    .node-badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 8px;
+      background-color: #2a2b36;
+      color: #aaa;
+    }
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .graph-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    #graph-chart {
+      width: 100%;
+      height: 100%;
+    }
+    .details-panel {
+      width: 380px;
+      background-color: #0f1018;
+      border-left: 1px solid #4a4b56;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .details-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid #2a2b36;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .details-header h3 {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .details-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+    .detail-row {
+      margin-bottom: 12px;
+    }
+    .detail-label {
+      font-size: 11px;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .detail-value {
+      font-size: 13px;
+      padding: 8px 10px;
+      background-color: #1a1b26;
+      border-radius: 4px;
+      word-break: break-all;
+      font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
+    }
+    .detail-value pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #666;
+      text-align: center;
+    }
+    .empty-state svg {
+      width: 64px;
+      height: 64px;
+      margin-bottom: 16px;
+      opacity: 0.5;
+    }
+    .stats-bar {
+      display: flex;
+      gap: 16px;
+      padding: 8px 20px;
+      background-color: #0f1018;
+      border-top: 1px solid #2a2b36;
+      font-size: 12px;
+      color: #888;
+    }
+    .stats-bar span {
+      color: #7DF4FF;
+      font-weight: 500;
+    }
+    .loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #888;
+    }
+    .loading-spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid #2a2b36;
+      border-top-color: #7DF4FF;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+      margin-right: 12px;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .type-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .type-base { background-color: #B0BDFF; color: #08090e; }
+    .type-view { background-color: #E5EAFF; color: #08090e; }
+    .type-movement { background-color: #D8F9E4; color: #08090e; }
+    .type-alu { background-color: #ffffc0; color: #08090e; }
+    .type-memory { background-color: #ffc0c0; color: #08090e; }
+    .type-call { background-color: #00B7C8; color: #fff; }
+    .type-reduce { background-color: #FF5B5B; color: #fff; }
+    .type-other { background-color: #4a4b56; color: #fff; }
+    .btn {
+      padding: 6px 12px;
+      background-color: #1a1b26;
+      border: 1px solid #4a4b56;
+      color: #f0f0f5;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn:hover {
+      background-color: #2a2b36;
+      border-color: #7DF4FF;
+    }
+    .btn.primary {
+      background-color: #7DF4FF;
+      color: #08090e;
+      border-color: #7DF4FF;
+    }
+    .btn.primary:hover {
+      background-color: #5ee3ee;
+    }
+    .btn-group {
+      display: flex;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="main-container">
+    <div class="header">
+      <h1>UOp Graph Visualizer</h1>
+      <select v-model="selectedGraph" class="graph-selector" @change="loadGraph">
+        <option value="" disabled>Select a graph...</option>
+        <option v-for="g in availableGraphs" :key="`${g.ctx_index}-${g.step_index}`" :value="`${g.ctx_index}-${g.step_index}`">
+          {{ g.ctx_name }} / {{ g.step_name }}
+        </option>
+      </select>
+      <div class="btn-group" style="margin-left: auto;">
+        <button class="btn" @click="resetFilters">Reset Filters</button>
+        <button class="btn primary" @click="goToOriginalViz">Original Viz</button>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="sidebar">
+        <div class="sidebar-section">
+          <h3>Semantic Types</h3>
+          <div class="filter-group">
+            <span v-for="t in semanticTypes" :key="t" class="filter-tag" :class="{ active: activeSemanticTypes.includes(t) }" @click="toggleSemanticType(t)">
+              {{ t }}
+            </span>
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>UOp Types</h3>
+          <div class="filter-group" style="max-height: 120px; overflow-y: auto;">
+            <span v-for="t in opTypes" :key="t" class="filter-tag" :class="{ active: activeOpTypes.includes(t) }" @click="toggleOpType(t)">
+              {{ t }}
+            </span>
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>Depth Range</h3>
+          <div class="depth-filter">
+            <input type="number" v-model.number="minDepth" :min="0" :max="maxDepth" placeholder="Min" @change="applyDepthFilter" />
+            <span>to</span>
+            <input type="number" v-model.number="maxDepth" :min="0" placeholder="Max" @change="applyDepthFilter" />
+          </div>
+          <div style="margin-top: 8px; font-size: 11px; color: #888;">
+            Available: {{ depthRange[0] }} - {{ depthRange[1] }}
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>Nodes ({{ filteredNodes.length }})</h3>
+        </div>
+
+        <div class="node-list">
+          <div v-if="filteredNodes.length === 0" class="empty-state" style="padding: 40px 20px;">
+            <p>No nodes match your filters</p>
+          </div>
+          <div v-for="node in filteredNodes" :key="node.id" class="node-item" :class="{ selected: selectedNode?.id === node.id }" @click="selectNode(node)">
+            <div class="node-color" :style="{ backgroundColor: node.color }"></div>
+            <div class="node-info">
+              <div class="node-op">{{ node.op }}</div>
+              <div class="node-meta">
+                #{{ node.topo_index }} | D:{{ node.depth }} | {{ node.num_inputs }} inputs
+              </div>
+            </div>
+            <span class="type-badge" :class="'type-' + node.semantic_type">{{ node.semantic_type }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="main-area">
+        <div class="graph-container">
+          <div v-if="loading" class="loading">
+            <div class="loading-spinner"></div>
+            <span>Loading graph data...</span>
+          </div>
+          <div v-else-if="!graphData" class="empty-state">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/>
+              <path d="M9 9h6v6H9V9z"/>
+            </svg>
+            <h3 style="margin-bottom: 8px;">No Graph Selected</h3>
+            <p>Select a graph from the dropdown above to begin</p>
+          </div>
+          <div v-else id="graph-chart"></div>
+        </div>
+        <div class="stats-bar">
+          <div>Nodes: <span>{{ graphData?.stats?.total_nodes || 0 }}</span></div>
+          <div>Edges: <span>{{ graphData?.stats?.total_edges || 0 }}</span></div>
+          <div>Depth Range: <span>{{ depthRange[0] }} - {{ depthRange[1] }}</span></div>
+          <div>Filtered: <span>{{ filteredNodes.length }}</span> nodes</div>
+        </div>
+      </div>
+
+      <div class="details-panel">
+        <div class="details-header">
+          <div v-if="selectedNode" class="node-color" :style="{ backgroundColor: selectedNode.color }"></div>
+          <h3>{{ selectedNode ? 'Node Details' : 'Select a Node' }}</h3>
+        </div>
+        <div class="details-content">
+          <div v-if="!selectedNode" class="empty-state">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M13 10V3L4 14h7v7l9-11h-7z"/>
+            </svg>
+            <p>Click on a node in the list or graph<br/>to view its details</p>
+          </div>
+          <template v-else>
+            <div class="detail-row">
+              <div class="detail-label">Operation</div>
+              <div class="detail-value">{{ selectedNode.op }}</div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Semantic Type</div>
+              <div class="detail-value">
+                <span class="type-badge" :class="'type-' + selectedNode.semantic_type">{{ selectedNode.semantic_type }}</span>
+              </div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Topo Index</div>
+              <div class="detail-value">#{{ selectedNode.topo_index }}</div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Depth</div>
+              <div class="detail-value">{{ selectedNode.depth }}</div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Data Type</div>
+              <div class="detail-value">{{ selectedNode.dtype }}</div>
+            </div>
+            <div class="detail-row" v-if="selectedNode.arg">
+              <div class="detail-label">Argument</div>
+              <div class="detail-value"><pre>{{ selectedNode.arg }}</pre></div>
+            </div>
+            <div class="detail-row" v-if="selectedNode.shape">
+              <div class="detail-label">Shape</div>
+              <div class="detail-value">{{ selectedNode.shape }}</div>
+            </div>
+            <div class="detail-row" v-if="selectedNode.ranges">
+              <div class="detail-label">Ranges</div>
+              <div class="detail-value">{{ selectedNode.ranges }}</div>
+            </div>
+            <div class="detail-row" v-if="selectedNode.tag">
+              <div class="detail-label">Tag</div>
+              <div class="detail-value">{{ selectedNode.tag }}</div>
+            </div>
+            <div class="detail-row" v-if="selectedNode.metadata">
+              <div class="detail-label">Metadata</div>
+              <div class="detail-value"><pre>{{ selectedNode.metadata }}</pre></div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Input Sources ({{ selectedNode.src_ids.length }})</div>
+              <div class="detail-value" v-if="selectedNode.src_ids.length > 0">
+                <div v-for="srcId in selectedNode.src_ids" :key="srcId" style="cursor: pointer; padding: 4px 0; border-bottom: 1px solid #2a2b36;" @click="jumpToNode(srcId)">
+                  <span style="color: #7DF4FF;">→</span> {{ getNodeById(srcId)?.op }} (#{{ getNodeById(srcId)?.topo_index }})
+                </div>
+              </div>
+              <div class="detail-value" v-else>None</div>
+            </div>
+            <div class="detail-row">
+              <div class="detail-label">Consumers</div>
+              <div class="detail-value" v-if="getConsumers(selectedNode.id).length > 0">
+                <div v-for="consumerId in getConsumers(selectedNode.id)" :key="consumerId" style="cursor: pointer; padding: 4px 0; border-bottom: 1px solid #2a2b36;" @click="jumpToNode(consumerId)">
+                  <span style="color: #FF5B5B;">←</span> {{ getNodeById(consumerId)?.op }} (#{{ getNodeById(consumerId)?.topo_index }})
+                </div>
+              </div>
+              <div class="detail-value" v-else>None (sink node)</div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+
+    createApp({
+      setup() {
+        const availableGraphs = ref([]);
+        const selectedGraph = ref('');
+        const graphData = ref(null);
+        const loading = ref(false);
+        const selectedNode = ref(null);
+        const chart = ref(null);
+
+        const activeSemanticTypes = ref([]);
+        const activeOpTypes = ref([]);
+        const minDepth = ref(null);
+        const maxDepth = ref(null);
+
+        const semanticTypes = computed(() => graphData.value?.stats?.semantic_types || []);
+        const opTypes = computed(() => graphData.value?.stats?.op_types || []);
+        const depthRange = computed(() => graphData.value?.stats?.depth_range || [0, 0]);
+
+        const filteredNodes = computed(() => {
+          if (!graphData.value) return [];
+          let nodes = [...graphData.value.nodes];
+
+          if (activeSemanticTypes.value.length > 0) {
+            nodes = nodes.filter(n => activeSemanticTypes.value.includes(n.semantic_type));
+          }
+
+          if (activeOpTypes.value.length > 0) {
+            nodes = nodes.filter(n => activeOpTypes.value.includes(n.op));
+          }
+
+          if (minDepth.value !== null) {
+            nodes = nodes.filter(n => n.depth >= minDepth.value);
+          }
+          if (maxDepth.value !== null) {
+            nodes = nodes.filter(n => n.depth <= maxDepth.value);
+          }
+
+          return nodes;
+        });
+
+        async function loadAvailableGraphs() {
+          try {
+            const resp = await fetch('/uop-graphs');
+            availableGraphs.value = await resp.json();
+          } catch (e) {
+            console.error('Failed to load graphs:', e);
+          }
+        }
+
+        async function loadGraph() {
+          if (!selectedGraph.value) return;
+
+          const [ctxIdx, stepIdx] = selectedGraph.value.split('-').map(Number);
+          loading.value = true;
+
+          try {
+            let url = `/uop-graph?ctx=${ctxIdx}&step=${stepIdx}`;
+
+            if (activeSemanticTypes.value.length > 0 || activeOpTypes.value.length > 0) {
+              const allTypes = [...activeSemanticTypes.value, ...activeOpTypes.value];
+              if (allTypes.length > 0) url += `&types=${encodeURIComponent(allTypes.join(','))}`;
+            }
+            if (minDepth.value !== null) url += `&min_depth=${minDepth.value}`;
+            if (maxDepth.value !== null) url += `&max_depth=${maxDepth.value}`;
+
+            const resp = await fetch(url);
+            graphData.value = await resp.json();
+            selectedNode.value = null;
+            await nextTick();
+            renderChart();
+          } catch (e) {
+            console.error('Failed to load graph:', e);
+          } finally {
+            loading.value = false;
+          }
+        }
+
+        function renderChart() {
+          if (!graphData.value) return;
+
+          const chartDom = document.getElementById('graph-chart');
+          if (!chartDom) return;
+
+          if (chart.value) chart.value.dispose();
+          chart.value = echarts.init(chartDom);
+
+          const nodes = filteredNodes.value.map(n => ({
+            id: n.id.toString(),
+            name: n.op,
+            value: [n.depth, n.topo_index],
+            itemStyle: { color: n.color },
+            symbolSize: Math.max(12, Math.min(24, 8 + n.num_inputs * 2)),
+            label: {
+              show: filteredNodes.value.length <= 50,
+              formatter: '{b}',
+              fontSize: 10,
+              color: '#f0f0f5'
+            },
+            data: n
+          }));
+
+          const nodeIds = new Set(filteredNodes.value.map(n => n.id));
+          const edges = graphData.value.edges
+            .filter(e => nodeIds.has(e.source) && nodeIds.has(e.target))
+            .map(e => ({
+              source: e.source.toString(),
+              target: e.target.toString(),
+              value: `input ${e.source_index}`,
+              lineStyle: {
+                color: '#4a4b56',
+                curveness: 0.2
+              }
+            }));
+
+          const option = {
+            backgroundColor: 'transparent',
+            tooltip: {
+              trigger: 'item',
+              backgroundColor: '#1a1b26',
+              borderColor: '#4a4b56',
+              textStyle: { color: '#f0f0f5' },
+              formatter: function(params) {
+                if (params.dataType === 'edge') {
+                  return `<div style="font-weight: bold;">${params.data.value}</div>`;
+                }
+                const d = params.data.data;
+                return `
+                  <div style="font-weight: bold; color: #7DF4FF;">${d.op}</div>
+                  <div>Type: ${d.semantic_type}</div>
+                  <div>Depth: ${d.depth}</div>
+                  <div>Topo: #${d.topo_index}</div>
+                  <div>Inputs: ${d.num_inputs}</div>
+                  ${d.arg ? `<div>Arg: ${d.arg.substring(0, 50)}${d.arg.length > 50 ? '...' : ''}</div>` : ''}
+                `;
+              }
+            },
+            animationDuration: 500,
+            series: [{
+              type: 'graph',
+              layout: filteredNodes.value.length <= 30 ? 'force' : 'none',
+              roam: true,
+              draggable: true,
+              data: nodes,
+              links: edges,
+              force: {
+                repulsion: 200,
+                edgeLength: [60, 120],
+                layoutAnimation: true
+              },
+              emphasis: {
+                focus: 'adjacency',
+                lineStyle: {
+                  width: 3
+                }
+              },
+              select: {
+                itemStyle: {
+                  borderColor: '#7DF4FF',
+                  borderWidth: 3
+                }
+              },
+              selectedMode: 'single',
+              edgeSymbol: ['none', 'arrow'],
+              edgeSymbolSize: [0, 8],
+              lineStyle: {
+                width: 1.5,
+                curveness: 0.2
+              }
+            }]
+          };
+
+          chart.value.setOption(option);
+
+          chart.value.on('click', function(params) {
+            if (params.dataType === 'node') {
+              selectNode(params.data.data);
+            }
+          });
+        }
+
+        function selectNode(node) {
+          selectedNode.value = node;
+
+          if (chart.value) {
+            chart.value.dispatchAction({
+              type: 'unselect',
+              seriesIndex: 0
+            });
+            chart.value.dispatchAction({
+              type: 'select',
+              seriesIndex: 0,
+              dataIndex: graphData.value.nodes.findIndex(n => n.id === node.id)
+            });
+          }
+        }
+
+        function getNodeById(id) {
+          return graphData.value?.nodes.find(n => n.id === id);
+        }
+
+        function getConsumers(nodeId) {
+          if (!graphData.value) return [];
+          return graphData.value.edges
+            .filter(e => e.source === nodeId)
+            .map(e => e.target);
+        }
+
+        function jumpToNode(nodeId) {
+          const node = getNodeById(nodeId);
+          if (node) selectNode(node);
+        }
+
+        function toggleSemanticType(t) {
+          const idx = activeSemanticTypes.value.indexOf(t);
+          if (idx >= 0) {
+            activeSemanticTypes.value.splice(idx, 1);
+          } else {
+            activeSemanticTypes.value.push(t);
+          }
+          renderChart();
+        }
+
+        function toggleOpType(t) {
+          const idx = activeOpTypes.value.indexOf(t);
+          if (idx >= 0) {
+            activeOpTypes.value.splice(idx, 1);
+          } else {
+            activeOpTypes.value.push(t);
+          }
+          renderChart();
+        }
+
+        function applyDepthFilter() {
+          renderChart();
+        }
+
+        function resetFilters() {
+          activeSemanticTypes.value = [];
+          activeOpTypes.value = [];
+          minDepth.value = null;
+          maxDepth.value = null;
+          if (selectedGraph.value) {
+            renderChart();
+          }
+        }
+
+        function goToOriginalViz() {
+          window.location.href = '/';
+        }
+
+        watch(filteredNodes, () => {
+          if (graphData.value) {
+            nextTick(() => renderChart());
+          }
+        });
+
+        onMounted(() => {
+          loadAvailableGraphs();
+
+          window.addEventListener('resize', () => {
+            if (chart.value) {
+              chart.value.resize();
+            }
+          });
+        });
+
+        return {
+          availableGraphs,
+          selectedGraph,
+          graphData,
+          loading,
+          selectedNode,
+          semanticTypes,
+          opTypes,
+          depthRange,
+          filteredNodes,
+          activeSemanticTypes,
+          activeOpTypes,
+          minDepth,
+          maxDepth,
+          loadGraph,
+          selectNode,
+          getNodeById,
+          getConsumers,
+          jumpToNode,
+          toggleSemanticType,
+          toggleOpType,
+          applyDepthFilter,
+          resetFilters,
+          goToOriginalViz
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
