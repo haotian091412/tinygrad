@@ -1,0 +1,118 @@
+<div class="dag-container">
+    {% if nodes %}
+    <div style="margin-bottom: 16px;">
+        <div style="display: flex; gap: 20px; flex-wrap: wrap; font-size: 0.85rem;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 16px; height: 16px; background: rgba(16, 185, 129, 0.3); border: 2px solid #10b981; border-radius: 4px;"></div>
+                <span>Unary</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 16px; height: 16px; background: rgba(139, 92, 246, 0.3); border: 2px solid #8b5cf6; border-radius: 4px;"></div>
+                <span>Binary</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 16px; height: 16px; background: rgba(0, 217, 255, 0.3); border: 2px solid #00d9ff; border-radius: 4px;"></div>
+                <span>Movement</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 16px; height: 16px; background: rgba(233, 69, 96, 0.3); border: 2px solid #e94560; border-radius: 4px;"></div>
+                <span>Reduction</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="width: 16px; height: 16px; border-radius: 50%; background: #10b981;"></div>
+                <span>Has Gradient Rule</span>
+            </div>
+        </div>
+    </div>
+    
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px;">
+        {% for node in nodes %}
+        <div 
+            class="dag-node-card" 
+            data-op-id="{{ node.id }}"
+            style="
+                background: var(--bg-tertiary);
+                border: 2px solid var(--card-border);
+                border-radius: 8px;
+                padding: 12px;
+                cursor: pointer;
+                transition: all 0.2s;
+                position: relative;
+                {% if node.type == 'Unary' %}border-color: #10b981; background: rgba(16, 185, 129, 0.1);{% endif %}
+                {% if node.type == 'Binary' %}border-color: #8b5cf6; background: rgba(139, 92, 246, 0.1);{% endif %}
+                {% if node.type == 'Ternary' %}border-color: #f59e0b; background: rgba(245, 158, 11, 0.1);{% endif %}
+                {% if node.type == 'Movement' %}border-color: #00d9ff; background: rgba(0, 217, 255, 0.1);{% endif %}
+                {% if node.type == 'Reduction' %}border-color: #e94560; background: rgba(233, 69, 96, 0.1);{% endif %}
+                {% if node.type == 'Comparison' %}border-color: #ec4899; background: rgba(236, 72, 153, 0.1);{% endif %}
+                {% if node.type == 'Defines' %}border-color: #3b82f6; background: rgba(59, 130, 246, 0.1);{% endif %}
+            "
+        >
+            {% if node.has_gradient_rule %}
+            <div style="position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: #10b981;" title="Has gradient rule"></div>
+            {% endif %}
+            
+            <div style="font-family: 'Monaco', 'Menlo', monospace; font-size: 0.8rem; font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">
+                {{ node.name }}
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 0.75rem; color: var(--text-secondary);">
+                    {{ node.type }}
+                </span>
+                <span style="display: flex; gap: 4px;">
+                    {% if node.is_differentiable %}
+                    <span title="Differentiable" style="width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(16, 185, 129, 0.3); color: #10b981; font-size: 10px; font-weight: bold;">✓</span>
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    
+    <div style="margin-top: 16px; padding: 12px; background: var(--bg-tertiary); border-radius: 8px; font-size: 0.85rem; color: var(--text-secondary);">
+        <strong>Note:</strong> Operators are displayed by type grouping. Click on any operator card to view its details.
+        {% if edges %}
+        Dependencies between operators are currently inferred from their usage patterns in the codebase.
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <div class="icon">📊</div>
+        <h3>No Operators Found</h3>
+        <p>No operators match the current filter criteria</p>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+    document.querySelectorAll('.dag-node-card').forEach(node => {
+        node.addEventListener('click', function() {
+            const opId = this.dataset.opId;
+            
+            document.querySelector('.tab-btn[data-tab="operators"]').click();
+            
+            setTimeout(() => {
+                document.querySelectorAll('tr[data-op-id]').forEach(r => r.classList.remove('selected'));
+                const targetRow = document.querySelector(`tr[data-op-id="${opId}"]`);
+                if (targetRow) {
+                    targetRow.classList.add('selected');
+                    targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                
+                htmx.ajax('GET', `/partials/operator-detail/${opId}`, {
+                    target: '#operator-detail',
+                    swap: 'innerHTML'
+                });
+            }, 100);
+        });
+        
+        node.addEventListener('mouseenter', function() {
+            this.style.transform = 'translateY(-2px)';
+            this.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.3)';
+        });
+        
+        node.addEventListener('mouseleave', function() {
+            this.style.transform = 'translateY(0)';
+            this.style.boxShadow = 'none';
+        });
+    });
+</script>

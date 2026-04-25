@@ -1,0 +1,126 @@
+{% if operator %}
+<div class="detail-content">
+    <div class="detail-header">
+        <div class="op-name">{{ operator.name }}</div>
+        <div class="op-meta">
+            <span class="op-type {{ operator.op_type.value }}">{{ operator.op_type.value }}</span>
+            <span class="category-tag">{{ operator.category }}</span>
+        </div>
+    </div>
+
+    <div class="detail-section">
+        <h3>Description</h3>
+        <div class="detail-description">
+            {{ operator.full_description | replace('\n', '<br>') }}
+        </div>
+    </div>
+
+    <div class="detail-section">
+        <h3>Shape Information</h3>
+        <div class="shape-info">
+            <div class="shape-box">
+                <h4>Input Shapes</h4>
+                {% for shape in operator.input_shapes %}
+                <div class="shape">{{ shape }}</div>
+                {% else %}
+                <div class="shape" style="color: var(--text-secondary);">N/A</div>
+                {% endfor %}
+            </div>
+            <div class="shape-box">
+                <h4>Output Shapes</h4>
+                {% for shape in operator.output_shapes %}
+                <div class="shape">{{ shape }}</div>
+                {% else %}
+                <div class="shape" style="color: var(--text-secondary);">N/A</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="detail-section">
+        <h3>Properties</h3>
+        <div class="info-grid">
+            <div class="info-item">
+                <span class="label">Differentiable</span>
+                <span class="value {{ 'true' if operator.is_differentiable else 'false' }}">
+                    {{ 'Yes' if operator.is_differentiable else 'No' }}
+                </span>
+            </div>
+            <div class="info-item">
+                <span class="label">Gradient Rule</span>
+                <span class="value {{ 'true' if operator.has_gradient_rule else 'false' }}">
+                    {{ 'Defined' if operator.has_gradient_rule else 'None' }}
+                </span>
+            </div>
+            <div class="info-item">
+                <span class="label">Type</span>
+                <span class="value">{{ operator.op_type.value }}</span>
+            </div>
+            <div class="info-item">
+                <span class="label">Category</span>
+                <span class="value">{{ operator.category }}</span>
+            </div>
+        </div>
+    </div>
+
+    {% if operator.gradient_rule %}
+    <div class="detail-section">
+        <h3>Gradient Rule</h3>
+        <div class="gradient-rule">
+            {{ operator.gradient_rule }}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if operator.code_example %}
+    <div class="detail-section">
+        <h3>Example Usage</h3>
+        <div class="code-example">
+            <pre>{{ operator.code_example }}</pre>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if dependencies or dependents %}
+    <div class="detail-section">
+        <h3>Dependencies</h3>
+        
+        {% if dependencies %}
+        <h4 style="margin-bottom: 8px; color: var(--text-secondary); font-size: 0.85rem;">Dependencies (Operators this depends on)</h4>
+        <div class="dependency-list">
+            {% for dep in dependencies %}
+            <div class="dependency-item" data-op-id="{{ dep.id }}">
+                <span class="arrow">→</span>
+                <span class="op-name">{{ dep.name }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        
+        {% if dependents %}
+        <h4 style="margin: 16px 0 8px; color: var(--text-secondary); font-size: 0.85rem;">Dependents (Operators that depend on this)</h4>
+        <div class="dependency-list">
+            {% for dep in dependents %}
+            <div class="dependency-item" data-op-id="{{ dep.id }}">
+                <span class="arrow">←</span>
+                <span class="op-name">{{ dep.name }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        
+        {% if not dependencies and not dependents %}
+        <div style="color: var(--text-secondary); font-size: 0.9rem;">
+            No dependencies detected for this operator.
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% else %}
+<div class="empty-state">
+    <div class="icon">❌</div>
+    <h3>Operator Not Found</h3>
+    <p>The requested operator could not be found</p>
+</div>
+{% endif %}
