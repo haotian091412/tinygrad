@@ -875,7 +875,13 @@ class Handler(HTTPRequestHandler):
     elif url.path == "/ctxs":
       lst = [{"name":c["name"], "steps":[{k:v for k, v in s.items() if k != "data"} for s in c["steps"]]} for c in data.ctxs]
       ret, content_type = json.dumps(lst).encode(), "application/json"
-    elif url.path == "/get_profile" and profile_ret: ret, content_type = profile_ret, "application/octet-stream"
+    elif url.path == "/get_profile":
+      if profile_ret:
+        ret, content_type = profile_ret, "application/octet-stream"
+      else:
+        empty_index = json.dumps({"strings":[], "dtypeSize":{}, "markers":[]}).encode()
+        ret = struct.pack("<IQII", 0, 0, len(empty_index), 0) + empty_index
+        content_type = "application/octet-stream"
     elif url.path == "/uop-graphs":
       graphs = get_available_uop_graphs(data)
       ret, content_type = json.dumps(graphs).encode(), "application/json"
