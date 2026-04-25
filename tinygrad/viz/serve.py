@@ -43,7 +43,6 @@ from tinygrad.uop.ops import TrackedGraphRewrite, RewriteTrace, UOp, Ops, GroupO
 from tinygrad.uop.ops import print_uops, range_start, multirange_str
 from tinygrad.device import ProfileDeviceEvent, ProfileGraphEvent, ProfileGraphEntry, ProfileProgramEvent
 from tinygrad.dtype import dtypes
-from tinygrad.viz.uop_graph import uop_to_graph, graph_to_json
 
 uops_colors = {Ops.LOAD: "#ffc0c0", Ops.STORE: "#87CEEB", Ops.CONST: "#e0e0e0", Ops.VCONST: "#e0e0e0", Ops.REDUCE: "#FF5B5B",
                **{x:"#f2cb91" for x in {Ops.DEFINE_LOCAL, Ops.DEFINE_REG}}, Ops.REDUCE_AXIS: "#FF6B6B", Ops.SHAPED_WMMA: "#FF5B5B",
@@ -55,6 +54,154 @@ uops_colors = {Ops.LOAD: "#ffc0c0", Ops.STORE: "#87CEEB", Ops.CONST: "#e0e0e0", 
                Ops.LINEAR: "#7DF4FF",
                Ops.ALLREDUCE: "#ff40a0", Ops.MSELECT: "#d040a0", Ops.MSTACK: "#d040a0", Ops.CONTIGUOUS: "#FFC14D",
                Ops.BUFFERIZE: "#FF991C", Ops.REWRITE_ERROR: "#ff2e2e", Ops.AFTER: "#8A7866", Ops.END: "#524C46"}
+
+def get_uop_semantic_type(u:UOp) -> str:
+    if u.op is Ops.BUFFER_VIEW:
+        return "view"
+    elif u.op is Ops.BUFFER:
+        return "base"
+    elif u.op in GroupOp.Movement:
+        return "movement"
+    elif u.op in GroupOp.ALU:
+        return "alu"
+    elif u.op in {Ops.LOAD, Ops.STORE}:
+        return "memory"
+    elif u.op in {Ops.CALL, Ops.FUNCTION}:
+        return "call"
+    elif u.op in {Ops.REDUCE, Ops.REDUCE_AXIS, Ops.ALLREDUCE}:
+        return "reduce"
+    else:
+        return "other"
+
+def uop_to_structured_json(data:VizData, x:UOp, filter_types:list[str]|None=None,
+                            min_depth:int|None=None, max_depth:int|None=None) -> dict:
+    assert isinstance(x, UOp)
+    toposort_list = list(x.toposort())
+
+    depth_map: dict[UOp, int] = {}
+    for u in toposort_list:
+        if not u.src:
+            depth_map[u] = 0
+        else:
+            depth_map[u] = 1 + max([depth_map.get(s, 0) for s in u.src], default=0)
+
+    excluded: set[UOp] = set()
+    for u in toposort_list:
+        if u.op in {Ops.DEVICE, Ops.CONST, Ops.UNIQUE, Ops.LUNIQUE} and u is not x:
+            excluded.add(u)
+        if u.op is Ops.CONST and len(u.src) and u.src[0].op in {Ops.UNIQUE, Ops.LUNIQUE}:
+            excluded.discard(u)
+        if u.op is Ops.VCONST and u.dtype.scalar() == dtypes.weakint and u is not x:
+            excluded.add(u)
+        if u.op is Ops.VECTORIZE and len(u.src) == 0:
+            excluded.add(u)
+        if u.op in {Ops.RESHAPE, Ops.EXPAND} and len(u.src) >= 1 and u.src[0] in excluded and u is not x:
+            excluded.add(u)
+
+    node_id_map: dict[UOp, int] = {}
+    nodes: list[dict] = []
+    edges: list[dict] = []
+
+    for idx, u in enumerate(toposort_list):
+        if u in excluded:
+            continue
+
+        depth = depth_map.get(u, 0)
+        semantic_type = get_uop_semantic_type(u)
+        op_name = str(u.op).split('.')[1]
+
+        if filter_types and semantic_type not in filter_types and op_name not in filter_types:
+            continue
+        if min_depth is not None and depth < min_depth:
+            continue
+        if max_depth is not None and depth > max_depth:
+            continue
+
+        node_id = len(nodes)
+        node_id_map[u] = node_id
+
+        arg_str = codecs.decode(str(u.arg), "unicode_escape") if u.arg is not None else None
+        if u.op in GroupOp.Movement:
+            arg_str = (mask_to_str if u.op in {Ops.SHRINK, Ops.PAD} else shape_to_str)(u.marg)
+        if u.op is Ops.BINARY:
+            arg_str = f"<{len(u.arg)} bytes>"
+
+        try:
+            shape_str = shape_to_str(u.shape) if u._shape is not None else None
+        except Exception:
+            shape_str = None
+
+        try:
+            ranges_str = multirange_str(u.ranges, color=False) if len(u.ranges) else None
+        except Exception:
+            ranges_str = None
+
+        node = {
+            "id": node_id,
+            "topo_index": idx,
+            "op": op_name,
+            "op_value": u.op.value,
+            "dtype": str(u.dtype),
+            "arg": arg_str,
+            "tag": repr(u.tag) if u.tag is not None else None,
+            "depth": depth,
+            "semantic_type": semantic_type,
+            "color": uops_colors.get(u.op, "#ffffff"),
+            "shape": shape_str,
+            "ranges": ranges_str,
+            "num_inputs": len(u.src),
+            "src_ids": [],
+        }
+
+        try:
+            if u.metadata is not None:
+                node["metadata"] = str(u.metadata)
+        except Exception:
+            pass
+
+        nodes.append(node)
+
+    for u in toposort_list:
+        if u not in node_id_map:
+            continue
+        for src_idx, s in enumerate(u.src):
+            if s in node_id_map:
+                edges.append({
+                    "source": node_id_map[s],
+                    "target": node_id_map[u],
+                    "source_index": src_idx,
+                })
+                nodes[node_id_map[u]]["src_ids"].append(node_id_map[s])
+
+    op_types = sorted(list({n["op"] for n in nodes}))
+    semantic_types = sorted(list({n["semantic_type"] for n in nodes}))
+    depth_range = [min([n["depth"] for n in nodes], default=0), max([n["depth"] for n in nodes], default=0)] if nodes else [0, 0]
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "stats": {
+            "total_nodes": len(nodes),
+            "total_edges": len(edges),
+            "op_types": op_types,
+            "semantic_types": semantic_types,
+            "depth_range": depth_range,
+        }
+    }
+
+def get_available_uop_graphs(data:VizData) -> list[dict]:
+    graphs = []
+    for ctx_idx, ctx in enumerate(data.ctxs):
+        for step_idx, step in enumerate(ctx["steps"]):
+            if step["query"].startswith("/graph-rewrites"):
+                graphs.append({
+                    "ctx_index": ctx_idx,
+                    "step_index": step_idx,
+                    "ctx_name": ctx["name"],
+                    "step_name": step["name"],
+                    "query": step["query"],
+                })
+    return graphs
 
 # VIZ API
 
@@ -711,22 +858,13 @@ def get_int(query:dict[str, list[str]], k:str) -> int: return int(query.get(k,["
 class Handler(HTTPRequestHandler):
   def do_GET(self):
     ret, status_code, content_type = b"", 200, "text/html"
+    url = urlparse(self.path)
+    qs = parse_qs(url.query)
 
-    if (url:=urlparse(self.path)).path == "/":
+    if url.path == "/":
       with open(os.path.join(os.path.dirname(__file__), "index.html"), "rb") as f: ret = f.read()
-    elif url.path == "/uop-graph":
-      with open(os.path.join(os.path.dirname(__file__), "uop_graph.html"), "rb") as f: ret = f.read()
-    elif url.path == "/uop-graph-data":
-      qs = parse_qs(url.query)
-      ctx = get_int(qs, "ctx")
-      step = get_int(qs, "step")
-      if ctx < len(data.ctxs) and step < len(data.ctxs[ctx]["steps"]):
-        rewrite_data = data.trace.rewrites[ctx][step-1] if step > 0 else data.trace.rewrites[ctx][0]
-        uop = _reconstruct(data, rewrite_data.sink)
-        graph = uop_to_graph(uop)
-        ret, content_type = graph_to_json(graph).encode(), "application/json"
-      else:
-        status_code = 404
+    elif url.path == "/uop-viz":
+      with open(os.path.join(os.path.dirname(__file__), "uop_viz.html"), "rb") as f: ret = f.read()
     elif self.path.startswith(("/assets/", "/js/")) and '/..' not in self.path:
       try:
         with open(os.path.join(os.path.dirname(__file__), self.path.strip('/')), "rb") as f: ret = f.read()
@@ -738,6 +876,35 @@ class Handler(HTTPRequestHandler):
       lst = [{"name":c["name"], "steps":[{k:v for k, v in s.items() if k != "data"} for s in c["steps"]]} for c in data.ctxs]
       ret, content_type = json.dumps(lst).encode(), "application/json"
     elif url.path == "/get_profile" and profile_ret: ret, content_type = profile_ret, "application/octet-stream"
+    elif url.path == "/uop-graphs":
+      graphs = get_available_uop_graphs(data)
+      ret, content_type = json.dumps(graphs).encode(), "application/json"
+    elif url.path == "/uop-graph":
+      ctx_idx = get_int(qs, "ctx")
+      step_idx = get_int(qs, "step")
+      rewrite_idx = get_int(qs, "rewrite")
+      filter_types = qs.get("types", [None])[0]
+      min_depth = qs.get("min_depth", [None])[0]
+      max_depth = qs.get("max_depth", [None])[0]
+
+      if 0 <= ctx_idx < len(data.ctxs) and 0 <= step_idx < len(data.ctxs[ctx_idx]["steps"]):
+        step = data.ctxs[ctx_idx]["steps"][step_idx]
+        if step["query"].startswith("/graph-rewrites"):
+          try:
+            ctx_rewrite = data.trace.rewrites[ctx_idx][step_idx]
+            uop = _reconstruct(data, ctx_rewrite.sink)
+            filter_list = filter_types.split(",") if filter_types else None
+            min_d = int(min_depth) if min_depth and min_depth.isdigit() else None
+            max_d = int(max_depth) if max_depth and max_depth.isdigit() else None
+            result = uop_to_structured_json(data, uop, filter_types=filter_list, min_depth=min_d, max_depth=max_d)
+            ret, content_type = json.dumps(result).encode(), "application/json"
+          except Exception as e:
+            ret, content_type = json.dumps({"error": str(e)}).encode(), "application/json"
+            status_code = 500
+        else:
+          status_code = 404
+      else:
+        status_code = 404
     else:
       if not (render_src:=get_render(data, self.path)): status_code = 404
       else:
